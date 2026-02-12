@@ -1,0 +1,190 @@
+﻿@page "/report/active-by-date"
+@using Microsoft.AspNetCore.Authorization
+@using IslaAzulReservationApi.Data.Models
+@attribute [Authorize]
+
+@inject IHttpClientFactory HttpClientFactory
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<MudText Typo="Typo.h5">Active Reservations by Date</MudText>
+
+<MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.CalendarMonth" Class="mb-4">
+    <MudDatePicker @bind-Date="SelectedDate"
+                   Label="Select a date"
+                   Style="width: 100%"
+                   Clearable="true" />
+    @if (SelectedDate.HasValue)
+    {
+        <MudText Typo="Typo.body2" Style="margin-top: 8px;">
+            Showing active reservations for @SelectedDate.Value.ToString("MM/dd/yyyy")
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                       OnClick="ClearDateFilter" Style="margin-left: 8px;">
+                Clear
+            </MudButton>
+        </MudText>
+    }
+</MudAlert>
+
+@if (IsLoading)
+{
+    <MudProgressCircular Indeterminate="true" Size="Size.Large" Class="mx-auto" />
+}
+else
+{
+    <MudDataGrid T="ActiveReservationView"
+                 Items="ReservationViews"
+                 Filterable="true"
+                 FilterMode="DataGridFilterMode.ColumnFilterRow"
+                 Hover="true"
+                 Bordered="true"
+                 Elevation="1"
+                 Loading="IsLoading">
+        <Columns>
+            <PropertyColumn Property="x => x.ClientName" Title="Client Name" />
+            <PropertyColumn Property="x => x.RoomNumber" Title="Room Number" />
+            <PropertyColumn Property="x => x.CheckInDate" Title="Check In" DataType="System.DateTime" />
+            <PropertyColumn Property="x => x.CheckOutDate" Title="Check Out" DataType="System.DateTime" />
+        </Columns>
+        <PagerContent>
+            <MudDataGridPager T="ActiveReservationView" PageSizeOptions="new int[] { 10, 25, 50 }" />
+        </PagerContent>
+    </MudDataGrid>
+
+    @if (!ReservationViews.Any() && SelectedDate.HasValue)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mt-4">
+            No active reservations found for the selected date.
+        </MudAlert>
+    }
+}
+
+@code {
+	private DateTime? _selectDate = DateTime.Today;
+
+
+	private DateTime? SelectedDate { get => _selectDate; 
+		set 
+		{
+			if (value != _selectDate)
+			{
+				_selectDate = value;
+				OnDateChanged(value);
+			}
+		}
+	}
+	private List<ActiveReservationView> ReservationViews { get; set; } = new();
+	private bool IsLoading { get; set; }
+
+	// Datos maestros cargados por separado
+	private List<Client> AllClients { get; set; } = new();
+	private List<Room> AllRooms { get; set; } = new();
+
+	protected override async Task OnInitializedAsync()
+	{
+		await LoadMasterData();
+		if (SelectedDate.HasValue)
+		{
+			await LoadReport(SelectedDate.Value);
+		}
+	}
+
+	private async Task LoadMasterData()
+	{
+		var client = HttpClientFactory.CreateClient("api");
+		try
+		{
+			AllClients = (await client.GetFromJsonAsync<IEnumerable<Client>>("Client") ?? []).ToList();
+			AllRooms = (await client.GetFromJsonAsync<IEnumerable<Room>>("Room") ?? []).ToList();
+		}
+		catch (Exception ex)
+		{
+			Snackbar.Add("Failed to load master data", Severity.Error);
+			Console.WriteLine(ex);
+		}
+	}
+
+	private void OnDateChanged(DateTime? newDate)
+	{
+		SelectedDate = newDate;
+		Task.Run(async () =>
+		{
+			if (SelectedDate.HasValue)
+			{
+				await LoadReport(SelectedDate.Value);
+			}
+			else
+			{
+				ReservationViews.Clear();
+				await InvokeAsync(StateHasChanged);
+			}
+		});
+	}
+
+	private async Task LoadReport(DateTime date)
+	{
+		IsLoading = true;
+		await InvokeAsync(StateHasChanged);
+
+		var client = HttpClientFactory.CreateClient("api");
+		try
+		{
+			// 1. Obtener reservas activas en la fecha usando el mismo endpoint GET con filtro
+			var url = $"Reservation?targetDate={date:MM-dd-yyyy}";
+			var reservations = await client.GetFromJsonAsync<IEnumerable<Reservation>>(url) ?? [];
+
+			// 2. Joins manuales en memoria (sin Include)
+			var viewData = reservations.Select(r => new ActiveReservationView
+            {
+                Id = r.Id,
+                ClientName = GetClientFullName(r.ClientId),
+                RoomNumber = GetRoomNumber(r.RoomId),
+                CheckInDate = r.CheckInDate,
+                CheckOutDate = r.CheckOutDate
+            }).OrderBy(v => v.ClientName).ToList();
+
+			ReservationViews = viewData;
+			Snackbar.Add($"Report generated: {ReservationViews.Count} reservation(s)", Severity.Success);
+		}
+		catch (Exception ex)
+		{
+			Snackbar.Add("Failed to load report", Severity.Error);
+			Console.WriteLine(ex);
+		}
+		finally
+		{
+			IsLoading = false;
+			await InvokeAsync(StateHasChanged);
+		}
+	}
+
+	private string GetClientFullName(int clientId)
+	{
+		var client = AllClients.FirstOrDefault(c => c.Id == clientId);
+		return client != null ? $"{client.Name} {client.LastNames}" : "Unknown";
+	}
+
+	private string GetRoomNumber(int roomId)
+	{
+		var room = AllRooms.FirstOrDefault(r => r.Id == roomId);
+		return room?.Number ?? "Unknown";
+	}
+
+	private async Task ClearDateFilter()
+	{
+		SelectedDate = null;
+		ReservationViews.Clear();
+		await InvokeAsync(StateHasChanged);
+	}
+
+	// Modelo de vista para la grilla
+	public class ActiveReservationView
+	{
+		public int Id { get; set; }
+		public string ClientName { get; set; } = string.Empty;
+		public string RoomNumber { get; set; } = string.Empty;
+		public DateTime CheckInDate { get; set; }
+		public DateTime CheckOutDate { get; set; }
+	}
+	
+}

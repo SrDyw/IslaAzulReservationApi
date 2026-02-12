@@ -1,0 +1,305 @@
+﻿@page "/reservation"
+@using Microsoft.AspNetCore.Authorization;
+@using IslaAzulReservationApi.Data.Models;
+@attribute [Authorize]
+
+@inject IHttpClientFactory HttpClientFactory;
+@inject ISnackbar Snackbar;
+@inject IDialogService DialogService;
+@inject NavigationManager Navigation;
+
+<MudText Typo="Typo.h5">Reservations</MudText>
+
+<MudAlert NoIcon Severity="Severity.Info" Style="margin-block: 32px">
+    <MudButton StartIcon="@Icons.Material.Filled.PersonAdd" Color="Color.Primary" Variant="Variant.Filled" OnClick="@(() => Navigation.NavigateTo("/reservation/add"))">Create New Reservation</MudButton>
+</MudAlert>
+
+<MudDataGrid T="ReservationView"
+             Items="Elements"
+             Filterable="true"
+             FilterMode="DataGridFilterMode.ColumnFilterMenu"
+             QuickFilter="QuickFilter"
+             RowClick="OnRowClick"
+             RowClass="cursor-pointer"
+             Loading="IsLoading"
+             Hover="true"
+             ColumnResizeMode="ResizeMode.Column">
+
+    <ToolBarContent>
+        @* <ExportTableButton T="Reservation" Elements="Elements" TableName="@TableName" /> *@
+        <MudSpacer />
+        @* <MudToggleIconButton Style="margin-inline: 20px;"
+                             @bind-Toggled="Filterable"
+                             Icon="@Icons.Material.Filled.FilterAltOff"
+                             Color="@Color.Error"
+                             ToggledIcon="@Icons.Material.Filled.FilterAlt"
+                             ToggledColor="@Color.Success"
+                             Title="@(Filterable ? "Filters enabled" : "Filters disabled")" /> *@
+        <MudTextField @bind-Value="_searchString"
+                      Placeholder="Search..."
+                      Adornment="Adornment.Start"
+                      Immediate="true"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      IconSize="Size.Medium"
+                      Class="mt-0"></MudTextField>
+    </ToolBarContent>
+
+    <Columns>
+        <PropertyColumn Property="x => x.ReservationDate"
+                        Title="Reservation Date"
+                        Format="dd/MM/yyyy HH:mm" />
+
+        <PropertyColumn Property="x => x.CheckInDate"
+                        Title="Check-In"
+                        Format="dd/MM/yyyy" />
+
+        <PropertyColumn Property="x => x.CheckOutDate"
+                        Title="Check-Out"
+                        Format="dd/MM/yyyy" />
+
+        <PropertyColumn Property="x => x.RoomRentAmount"
+                        Title="Amount"/>
+
+        <PropertyColumn Property="x => x.ClientName"
+                        Title="Client" />
+
+        <PropertyColumn Property="x => x.RoomName"
+                        Title="Room" />
+
+        <PropertyColumn Property="x => x.IsClientInHostel"
+                        Title="In Hostel">
+            <CellTemplate>
+                @if (context.Item.IsClientInHostel)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.CheckCircle"
+                                   Color="Color.Success" OnClick="() => ToggleClientIsInHotel(context.Item, false)" />
+                }
+                else
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Cancel"
+                             Color="Color.Error" OnClick="() => ToggleClientIsInHotel(context.Item, true)" />
+                }
+            </CellTemplate>
+        </PropertyColumn>
+
+        <PropertyColumn Property="x => x.Status"
+                        Title="Status"
+                        Filterable="true"
+                        Sortable="false">
+            <CellTemplate>
+                @if (context.Item.Status == ReservationStatus.Cancelled)
+                {
+                    <MudChip T="string"
+                             Color="Color.Error"
+                             Variant="Variant.Filled"
+                             Disabled
+                             Size="Size.Small">Cancelled</MudChip>
+                }
+                else
+                {
+                    <div @onclick:stopPropagation>
+                        <MudChip T="string"
+                                 Color="Color.Success"
+                                 Variant="Variant.Filled"
+                                 Size="Size.Small"
+                                 Onclick="(e) => CancelReservation(context.Item)"
+                                 >Active</MudChip>
+                    </div>
+                }
+            </CellTemplate>
+        </PropertyColumn>
+    </Columns>
+
+    <PagerContent>
+        <MudDataGridPager T="ReservationView"
+                          PageSizeOptions="new int[] { 10, 15, 30, 100 }" />
+    </PagerContent>
+</MudDataGrid>
+
+@code {
+
+    private IEnumerable<ReservationView> Elements { get; set; } = [];
+    private IEnumerable<Client> Clients { get; set; } = [];
+    private IEnumerable<Room> Rooms { get; set; } = [];
+
+    private bool Filterable { get; set; }
+    private string _searchString = "";
+    private bool IsLoading { get; set; }
+
+    private Func<ReservationView, bool> QuickFilter => x =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchString))
+            return true;
+
+        if ((x.ClientName?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (x.RoomName?.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            x.RoomRentAmount.ToString().Contains(_searchString))
+        {
+            return true;
+        }
+
+        return false;
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender == false) return;
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            var client = HttpClientFactory.CreateClient("api");
+
+            var reservations = await client.GetFromJsonAsync<IEnumerable<Reservation>>("Reservation") ?? [];
+            Clients = await client.GetFromJsonAsync<IEnumerable<Client>>("Client") ?? [];
+            Rooms = await client.GetFromJsonAsync<IEnumerable<Room>>("Room") ?? [];
+
+            Elements = reservations.Select(x =>
+            {
+                var reservationView = new ReservationView
+                {
+                    Id = x.Id,
+                    ReservationDate = x.ReservationDate,
+                    CheckInDate = x.CheckInDate,
+                    CheckOutDate = x.CheckOutDate,
+                    RoomRentAmount = x.RoomRentAmount,
+                    ClientId = x.ClientId,
+                    RoomId = x.RoomId,
+                    IsClientInHostel = x.IsClientInHostel,
+                    IsCancelled = x.IsCancelled,
+                    CancellationDate = x.CancellationDate,
+                    CancellationReason = x.CancellationReason,
+                    ClientName = "",
+                    RoomName = ""
+                };
+
+                var client = Clients.FirstOrDefault(c => c.Id == x.ClientId);
+                if (client != null)
+                {
+                    reservationView.ClientName = $"{client.Name} {client.LastNames}";
+                }
+
+                var room = Rooms.FirstOrDefault(r => r.Id == x.RoomId);
+                if (room != null)
+                {
+                    reservationView.RoomName = room.Number;
+                }
+
+                reservationView.Status = x.IsCancelled switch
+                {
+                    true => ReservationStatus.Cancelled,
+                    false => ReservationStatus.Active,
+                };
+
+                return reservationView;
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to connect to the server", Severity.Error);
+            Console.WriteLine(ex.Message);
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OnRowClick(DataGridRowClickEventArgs<ReservationView> reservation)
+    {
+        // Navigate to reservation details
+        Navigation.NavigateTo($"/reservation/detail/{reservation.Item.Id}");
+    }
+
+    private async Task CancelReservation(ReservationView reservation)
+    {
+        var parameters = new DialogParameters<CancellationRequestDialog>
+        {
+            { x => x.ContentText, $"Are you sure you want to cancel this reservation? This action cannot be undone." },
+            { x => x.ButtonText, "Cancel Reservation" },
+            { x => x.Color, Color.Primary }
+        };
+
+        var options = new DialogOptions() { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+        var dialog = await DialogService.ShowAsync<CancellationRequestDialog>("Cancel Reservation", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false })
+        {
+            try
+            {
+                var httpClient = HttpClientFactory.CreateClient("api");
+                var response = await httpClient.PostAsJsonAsync<CancellationRequest>($"Reservation/{reservation.Id}/cancel", new CancellationRequest
+                {
+                    Reason = result.Data?.ToString() ?? ""
+                });
+
+                if (response.IsSuccessStatusCode)
+                {
+                    Snackbar.Add("Reservation cancelled successfully", Severity.Success);
+                    reservation.IsCancelled = true;
+                    Navigation.Refresh(forceReload: true);
+                }
+                else
+                {
+                    var errorMessage = await response.Content.ReadAsStringAsync();
+                    Snackbar.Add($"Failed to cancel reservation: {errorMessage}", Severity.Error);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex);
+                Snackbar.Add("Server is not available", Severity.Error);
+            }
+        }
+    }
+
+    private async Task ToggleClientIsInHotel(ReservationView reservation, bool state)
+    {
+        var parameters = new DialogParameters<ConfirmationDialog>
+        {
+            { x => x.ContentText, $"The following action will toggle the client arrival to Hotel" },
+            { x => x.ButtonText, "Accept" },
+            { x => x.Color, Color.Primary }
+        };
+
+        var options = new DialogOptions() { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+        var dialog = await DialogService.ShowAsync<ConfirmationDialog>("Change arrival", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is {Data: true, Canceled: false})
+        {
+            var client = HttpClientFactory.CreateClient("api");
+            try
+            {
+                var response = await client.GetAsync($"Reservation/{reservation.Id}/register-client-arrival?state={state}");
+
+                if (response.IsSuccessStatusCode)
+                {
+                    Snackbar.Add("Status changed successfuly", Severity.Success);
+
+                    reservation.IsClientInHostel = state;
+                    await InvokeAsync(StateHasChanged);
+                }
+                else
+                {
+                    var content = await response.Content.ReadAsStringAsync();
+                    Snackbar.Add(content, Severity.Error);
+                }
+            }
+            catch(Exception)
+            {
+                Snackbar.Add("Bad connection settings", Severity.Error);
+            }
+        }
+    }
+}

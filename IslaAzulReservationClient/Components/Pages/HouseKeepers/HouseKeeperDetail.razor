@@ -1,0 +1,443 @@
+﻿@page "/housekeeper/detail/{id}"
+@inject ISnackbar Snackbar;
+@inject IHttpClientFactory HttpClientFactory;
+@inject IDialogService DialogService;
+@inject NavigationManager Navigation;
+
+@using IslaAzulReservationApi.Data.Models;
+
+@if (TargetHouseKeeper == null)
+{
+    if (IsLoading)
+    {
+        <MudAlert Severity="Severity.Info" NoIcon Class="mt-8 p-4">
+            <div style="display:flex; gap: 16px; justify-content:center; align-items:center">
+                <MudText Style="font-size: 2rem">Loading</MudText>
+                <MudProgressCircular Indeterminate Color="Color.Info" Size="Size.Medium" />
+            </div>
+        </MudAlert>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Error" NoIcon Class="mt-8 p-4">
+            <MudText Style="font-size: 2rem">Housekeeper not found</MudText>
+        </MudAlert>
+    }
+}
+else
+{
+    <MudAlert Severity="Severity.Info" NoIcon Class="mt-8 p-8">
+        <MudText>Housekeeper details</MudText>
+        <MudText Typo="Typo.h5">@($"{TargetHouseKeeper.Name} {TargetHouseKeeper.LastNames}")</MudText>
+        <MudChip T="string" Color="Color.Primary">CI: @TargetHouseKeeper.CI</MudChip>
+    </MudAlert>
+
+    <div style="margin-top:32px" />
+    <MudGrid>
+        <MudItem xs="6">
+            <MudText Typo="Typo.h6">Personal information</MudText>
+
+            <MudGrid>
+                <!-- Nombre -->
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="TargetHouseKeeper.Name"
+                                  Label="First Name"
+                                  Placeholder="Enter first name"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4" />
+                </MudItem>
+
+                <!-- Apellidos -->
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="TargetHouseKeeper.LastNames"
+                                  Label="Last Name"
+                                  Placeholder="Enter last name"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4" />
+                </MudItem>
+
+                <!-- CI -->
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="TargetHouseKeeper.CI"
+                                  Label="Identity Document"
+                                  Placeholder="Passport or ID number"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4"
+                                  AdornmentIcon="@Icons.Material.Filled.Badge" />
+                </MudItem>
+
+                <!-- Teléfono -->
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="TargetHouseKeeper.PhoneNumber"
+                                  Label="Phone Number"
+                                  Placeholder="+1 (555) 123-4567"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4"
+                                  AdornmentIcon="@Icons.Material.Filled.Phone" />
+                </MudItem>
+
+                <!-- Botones -->
+                <MudItem xs="12">
+                    <MudButton Color="Color.Primary" OnClick="UpdateHouseKeeper" StartIcon="@Icons.Material.Filled.Save">
+                        Save changes
+                    </MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => Navigation.NavigateTo("/housekeeper"))" Style="margin-left: 8px">
+                        Cancel
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudItem>
+
+        <MudItem xs="6">
+            <MudText Typo="Typo.h6">Assigned turns</MudText>
+
+            @if (AssignedTurns != null && AssignedTurns.Any())
+            {
+                <MudDataGrid T="HouseKeeperTurnView"
+                             Items="AssignedTurnsViewItem"
+                             Filterable="true"
+                             FilterMode="DataGridFilterMode.ColumnFilterRow"
+                             RowClass="cursor-pointer"
+                             Loading=IsLoading
+                             Hover>
+                    <Columns>
+                        <PropertyColumn Property="x => x.RoomNumber" Title="Room" />
+                        <PropertyColumn Property="x => x.EnumTurn" Title="Title" />
+                        <PropertyColumn Property="x => x.EnumTurn" Title="Actions" Filterable="false">
+                            <CellTemplate>
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" OnClick="() => RemoveTurn(context.Item.Id)" Color="Color.Error"/>
+                            </CellTemplate>
+                        </PropertyColumn>
+                    </Columns>
+                </MudDataGrid>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Info" Style="margin-top: 16px;">
+                    No turns assigned to this housekeeper.
+                </MudAlert>
+            }
+
+            <!-- Agregar nuevo turno -->
+            <div style="margin-top: 32px">
+                <MudText Typo="Typo.h6" Class="mb-4">Add new turn</MudText>
+                <MudGrid>
+                    <MudItem xs="8">
+                        <MudAutocomplete T="Room"
+                                         @bind-Value="SelectedRoom"
+                                         SearchFunc="@SearchRooms"
+                                         ToStringFunc="@(room => room != null ? room.Number : "")"
+                                         Label="Select Room"
+                                         Variant="Variant.Outlined">
+                            <ItemTemplate Context="room">
+                                <div style="display:flex; gap: 8px;justify-content:start; align-items:center">
+                                    @room.Number
+                                    @if (room.IsOutOfService)
+                                    {
+                                        <MudChip T="string" Color="Color.Error" Variant="Variant.Outlined" Size="Size.Small">Out of order</MudChip>
+                                    }
+                                </div>
+                            </ItemTemplate>
+                        </MudAutocomplete>
+                    </MudItem>
+                    <MudItem xs="4">
+                        <MudSelect T="HouseKeeperTurnTime" @bind-Value="SelectedSchedule" Label="Schedule" Variant="Variant.Outlined">
+                            <MudSelectItem Value="HouseKeeperTurnTime.Morning">Morning</MudSelectItem>
+                            <MudSelectItem Value="HouseKeeperTurnTime.Afternoon">Afternoon</MudSelectItem>
+                            <MudSelectItem Value="HouseKeeperTurnTime.Evening">Evening</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" Class="mt-4">
+                        <MudButton Color="Color.Success" Variant="Variant.Outlined" OnClick="AddTurn"
+                                   StartIcon="@Icons.Material.Filled.Add" Disabled="@(SelectedRoom == null)">
+                            Add Turn
+                        </MudButton>
+                    </MudItem>
+                </MudGrid>
+            </div>
+        </MudItem>
+    </MudGrid>
+}
+@code {
+    [Parameter]
+    public string? Id { get; set; }
+
+    private int _id = -1;
+    private HttpClient _client = new();
+    private HouseKeeper? TargetHouseKeeper;
+    private bool IsLoading { get; set; } = true;
+
+    // Para los turnos asignados
+    private List<HouseKeeperTurn> AssignedTurns = new();
+    private IEnumerable<Room> AllRooms = [];
+
+    private IEnumerable<Room> AssignedRooms = [];
+    private IEnumerable<HouseKeeperTurnView> AssignedTurnsViewItem = [];
+
+    // Para agregar nuevos turnos
+    private Room? SelectedRoom;
+    private HouseKeeperTurnTime SelectedSchedule;
+
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender == false) return;
+
+        if (int.TryParse(Id, out _id) == false)
+        {
+            Snackbar.Add($"Invalid Param - Id {Id}", Severity.Error);
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _client = HttpClientFactory.CreateClient("api");
+        try
+        {
+            // Cargar housekeeper
+            TargetHouseKeeper = await _client.GetFromJsonAsync<HouseKeeper>($"HouseKeepers/{Id}");
+
+            if (TargetHouseKeeper != null)
+            {
+                // Cargar rooms para el autocomplete
+                AllRooms = await _client.GetFromJsonAsync<IEnumerable<Room>>("Room") ?? [];
+
+                // Cargar turns asignados
+                await LoadAssignedTurns();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadAssignedTurns()
+    {
+        try
+        {
+            var response = await _client.GetAsync($"HouseKeeperTurns/housekeeper/{Id}");
+
+            if (response.IsSuccessStatusCode)
+            {
+                var turns = await response.Content.ReadFromJsonAsync<IEnumerable<HouseKeeperTurn>>();
+                AssignedTurns = turns?.ToList() ?? new();
+
+                if (AssignedTurns.Any())
+                {
+                    AssignedRooms = AssignedTurns.Select(turn => AllRooms.First(room => room.Id == turn.RoomId));
+
+                    AssignedTurnsViewItem = AssignedTurns.Select(turn => new HouseKeeperTurnView
+                    {
+                        RoomNumber = AssignedRooms.First(room => room.Id == turn.RoomId).Number,
+                        Turn = turn.Turn,
+                        HouseKeeperId = turn.HouseKeeperId,
+                        Id = turn.Id,
+                        EnumTurn = (HouseKeeperTurnTime)Enum.Parse(typeof(HouseKeeperTurnTime), turn.Turn)
+                    });
+                }
+                else
+                {
+                    AssignedRooms = new List<Room>();
+                    AssignedTurnsViewItem = new List<HouseKeeperTurnView>();
+                }
+            }
+            else if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // Caso específico: 404 - No encontrado
+                // Esto puede ser normal si el housekeeper no tiene turns asignados
+                AssignedTurns = new List<HouseKeeperTurn>();
+                AssignedRooms = new List<Room>();
+                AssignedTurnsViewItem = new List<HouseKeeperTurnView>();
+
+                // Opcional: Mostrar mensaje informativo
+                // Snackbar.Add("No turns assigned to this housekeeper", Severity.Info);
+            }
+            else
+            {
+                // Otros códigos de error (400, 500, etc.)
+                var errorMessage = await response.Content.ReadAsStringAsync();
+                Snackbar.Add($"Error loading turn", Severity.Error);
+
+                // Inicializar listas vacías para evitar null reference
+                AssignedTurns = new List<HouseKeeperTurn>();
+                AssignedRooms = new List<Room>();
+                AssignedTurnsViewItem = new List<HouseKeeperTurnView>();
+            }
+        }
+        catch (HttpRequestException httpEx)
+        {
+            // Error de red o conexión
+            Console.WriteLine($"HTTP Error: {httpEx.Message}");
+            Snackbar.Add("Network error while loading turns", Severity.Error);
+
+            AssignedTurns = new List<HouseKeeperTurn>();
+            AssignedRooms = new List<Room>();
+            AssignedTurnsViewItem = new List<HouseKeeperTurnView>();
+        }
+        catch (Exception ex)
+        {
+            // Otros errores (JSON parsing, etc.)
+            Console.WriteLine($"Error: {ex.Message}");
+            Snackbar.Add("Internal error while processing turns data", Severity.Error);
+
+            AssignedTurns = new List<HouseKeeperTurn>();
+            AssignedRooms = new List<Room>();
+            AssignedTurnsViewItem = new List<HouseKeeperTurnView>();
+        }
+    }
+
+    private async Task UpdateHouseKeeper()
+    {
+        if (TargetHouseKeeper == null)
+        {
+            Snackbar.Add("Target not found!", Severity.Error);
+            return;
+        }
+        if (Utils.IsValidPhoneNumber(TargetHouseKeeper.PhoneNumber))
+        {
+            Snackbar.Add("Invalid phone number", Severity.Error);
+            return;
+        }
+        var parameters = new DialogParameters<ConfirmationDialog>
+        {
+            { x => x.ContentText, $"Are you sure you want to update this housekeeper's information?" },
+            { x => x.ButtonText, "Update" },
+            { x => x.Color, Color.Primary }
+        };
+
+        var options = new DialogOptions() { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+        var dialog = await DialogService.ShowAsync<ConfirmationDialog>("Update Housekeeper", parameters, options);
+        var result = await dialog.Result;
+
+        
+
+        if (result is { Canceled: false, Data: true })
+        {
+            try
+            {
+                var response = await _client.PutAsJsonAsync<HouseKeeper>($"HouseKeepers/{Id}", TargetHouseKeeper);
+                if (response.IsSuccessStatusCode)
+                {
+                    Snackbar.Add("Housekeeper updated successfully", Severity.Success);
+                    Navigation.Refresh(forceReload: true);
+                }
+                else
+                {
+                    var message = await response.Content.ReadAsStringAsync();
+                    Snackbar.Add(message, Severity.Error);
+                }
+            }
+            catch (Exception)
+            {
+                Snackbar.Add("Bad connection settings", Severity.Error);
+            }
+        }
+    }
+
+    private async Task AddTurn()
+    {
+        if (SelectedRoom == null)
+        {
+            Snackbar.Add("Please select a room", Severity.Warning);
+            return;
+        }
+
+        var newTurn = new HouseKeeperTurn
+        {
+            HouseKeeperId = _id,
+            RoomId = SelectedRoom.Id,
+            Turn = SelectedSchedule.ToString()
+        };
+
+        try
+        {
+            var response = await _client.PostAsJsonAsync("HouseKeeperTurns", newTurn);
+            if (response.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Turn added successfully", Severity.Success);
+
+                // Actualizar la lista de turnos
+                await LoadAssignedTurns();
+
+                // Limpiar selección
+                SelectedRoom = null;
+            }
+            else
+            {
+                var errorMessage = await response.Content.ReadAsStringAsync();
+                Snackbar.Add(errorMessage, Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to add turn", Severity.Error);
+        }
+    }
+
+    private async Task RemoveTurn(int id)
+    {
+        var turn = AssignedTurns.First(x => x.Id == id);
+        var parameters = new DialogParameters<ConfirmationDialog>
+        {
+            { x => x.ContentText, $"Are you sure you want to remove this turn?" },
+            { x => x.ButtonText, "Remove" },
+            { x => x.Color, Color.Error }
+        };
+
+        var options = new DialogOptions() { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+        var dialog = await DialogService.ShowAsync<ConfirmationDialog>("Remove Turn", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: true })
+        {
+            try
+            {
+                // Asumiendo que tienes un endpoint para eliminar turns
+                var response = await _client.DeleteAsync($"HouseKeeperTurns/{turn.HouseKeeperId}/{turn.RoomId}");
+                if (response.IsSuccessStatusCode)
+                {
+                    Snackbar.Add("Turn removed successfully", Severity.Success);
+                    AssignedTurns.Remove(turn);
+                    await InvokeAsync(StateHasChanged);
+                }
+                else
+                {
+                    var errorMessage = await response.Content.ReadAsStringAsync();
+                    Snackbar.Add(errorMessage, Severity.Error);
+                }
+            }
+            catch (Exception)
+            {
+                Snackbar.Add("Failed to remove turn", Severity.Error);
+            }
+        }
+    }
+
+    private async Task<IEnumerable<Room>> SearchRooms(string searchText, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(searchText))
+            return AllRooms;
+
+        return AllRooms.Where(r =>
+            (r.Number?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false));
+    }
+
+    public class HouseKeeperTurnView : HouseKeeperTurn
+    {
+        public required string RoomNumber { get; set; }
+        public required HouseKeeperTurnTime EnumTurn { get; set; }
+    }
+
+}

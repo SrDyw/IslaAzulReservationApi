@@ -1,0 +1,146 @@
+﻿@page "/housekeeper"
+@using Microsoft.AspNetCore.Authorization;
+@using IslaAzulReservationApi.Data.Models;
+@attribute [Authorize]
+
+@inject IHttpClientFactory HttpClientFactory;
+@inject ISnackbar Snackbar;
+@inject IDialogService DialogService;
+@inject NavigationManager Navigation;
+
+<MudText Typo="Typo.h5">Registered housekeepers</MudText>
+
+<MudAlert NoIcon Severity="Severity.Info" Style="margin-block: 32px">
+    <MudButton StartIcon="@Icons.Material.Filled.PersonAdd" Color="Color.Primary" Variant="Variant.Filled" OnClick="@(() => Navigation.NavigateTo("/housekeeper/add"))">Create housekeeper</MudButton>
+</MudAlert>
+<MudDataGrid T="HouseKeeper"
+             Items="Elements"
+             Filterable="Filterable"
+             FilterMode="DataGridFilterMode.ColumnFilterRow"
+             QuickFilter="QuickFilter"
+             RowClick="OnRowClick"
+             RowClass="cursor-pointer"
+             Loading=IsLoading
+             Hover>
+    <ToolBarContent>
+        @* <ExportTableButton T="ColumnAduana" Elements="Elements" TableName="@TableName" /> *@
+        <MudSpacer />
+        <MudToggleIconButton Style="margin-inline: 20px;" @bind-Toggled="Filterable"
+                             Icon="@Icons.Material.Filled.FilterAltOff" Color="@Color.Error"
+                             ToggledIcon="@Icons.Material.Filled.FilterAlt" ToggledColor="@Color.Success"
+                             title="@(Filterable ? "On" : "Off")" />
+        <MudTextField @bind-Value="_searchString" Placeholder="Search" Adornment="Adornment.Start" Immediate="true"
+                      AdornmentIcon="@Icons.Material.Filled.Search" IconSize="Size.Medium" Class="mt-0"></MudTextField>
+    </ToolBarContent>
+    <Columns>
+        <PropertyColumn Property="x => x.CI" Title="CI" />
+        <PropertyColumn Property="x => x.Name" Title="Name" />
+        <PropertyColumn Property="x => x.LastNames" Title="Lastnames" />
+        <PropertyColumn Property="x => x.PhoneNumber" Title="Phone Number" />
+        <PropertyColumn Property="x => x.PhoneNumber" Title="Actions" Filterable="false">
+            <CellTemplate>
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="() => DeleteHouseKeeper(context.Item)" />
+            </CellTemplate>
+        </PropertyColumn>
+    </Columns>
+    <PagerContent>
+        <MudDataGridPager T="HouseKeeper" PageSizeOptions="new int[] { 15, 30, 100 }" />
+    </PagerContent>
+</MudDataGrid>
+
+@code {
+    private IEnumerable<HouseKeeper> Elements { get; set; } = [];
+    private bool Filterable { get; set; } = false;
+
+    private string _searchString = "";
+    private bool IsLoading { get; set; }
+
+
+    private Func<HouseKeeper, bool> QuickFilter => x =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchString))
+        {
+            return true;
+        }
+        if (x.Name.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ||
+            x.CI.Contains(_searchString) ||
+            x.LastNames.Contains(_searchString) ||
+            x.PhoneNumber.ToString().Contains(_searchString))
+        {
+            return true;
+        }
+
+        return false;
+    };
+
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        IsLoading = true;
+        await InvokeAsync(StateHasChanged);
+
+        var client = HttpClientFactory.CreateClient("api");
+        try
+        {
+            Elements = await client.GetFromJsonAsync<IEnumerable<HouseKeeper>>("HouseKeepers") ?? [];
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to connect to the server", Severity.Error);
+            Console.WriteLine(ex);
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnRowClick(DataGridRowClickEventArgs<HouseKeeper> client)
+    {
+        Navigation.NavigateTo($"/housekeeper/detail/{client.Item.Id}");
+    }
+
+    private async Task DeleteHouseKeeper(HouseKeeper houseKeeper)
+    {
+        var parameters = new DialogParameters<ConfirmationDialog>
+        {
+            { x => x.ContentText, $"Do you really want to delete the housekeeper named {houseKeeper.Name}? This process cannot be undone." },
+            { x => x.ButtonText, "Delete" },
+            { x => x.Color, Color.Error }
+        };
+
+        var options = new DialogOptions() { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+        var dialog = await DialogService.ShowAsync<ConfirmationDialog>("Delete", parameters, options);
+        var result = await dialog.Result;
+        if (result != null && result.Canceled == false)
+        {
+            if (result.Data != null && (bool)result.Data == true)
+            {
+                try
+                {
+                    var httpClient = HttpClientFactory.CreateClient("api");
+                    var response = await httpClient.DeleteAsync($"HouseKeepers/{houseKeeper.Id}");
+
+                    if (response.IsSuccessStatusCode)
+                    {
+                        Snackbar.Add($"Housekeeper {houseKeeper.Name} removed successfuly", Severity.Success);
+
+                        Elements = Elements.Where(x => x.Id != houseKeeper.Id);
+                        await InvokeAsync(StateHasChanged);
+                        return;
+                    }
+                    var errorMessage = await response.Content.ReadAsStringAsync();
+                    Snackbar.Add(errorMessage, Severity.Error);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine(ex);
+                    Snackbar.Add("Server is not available", Severity.Error);
+                }
+            }
+        }
+    }
+}

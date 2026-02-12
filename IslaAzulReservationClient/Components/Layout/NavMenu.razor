@@ -1,0 +1,129 @@
+﻿@implements IDisposable
+
+@using IslaAzulReservationClient.Extensions;
+@inject NavigationManager NavigationManager
+
+<AuthorizeView>
+    <Authorized>
+        <MudNavMenu>
+            <MudNavLink Href="" Match="NavLinkMatch.All"
+                        Icon="@Icons.Material.Filled.Home">
+                Home
+            </MudNavLink>
+            @if (context.User.IsAdmin())
+            {
+                <MudNavGroup Title="Clients"
+                                Icon="@Icons.Material.Filled.Groups"
+                                TitleIcon="@Icons.Material.Filled.Groups"
+                                Expanded>
+                    <MudNavLink Href="/client"
+                                Icon="@Icons.Material.Filled.ListAlt"
+                                Match="NavLinkMatch.All">
+                        Registered clients
+                    </MudNavLink>
+                    <MudNavLink Href="/client/add"
+                                Icon="@Icons.Material.Filled.PersonAddAlt1"
+                                Match="NavLinkMatch.All">
+                        Add client
+                    </MudNavLink>
+                </MudNavGroup>
+
+                <MudNavGroup Title="Reservations"
+                                Icon="@Icons.Material.Filled.CalendarMonth"
+                                TitleIcon="@Icons.Material.Filled.CalendarMonth"
+                                Expanded>
+                    <MudNavLink Href="/reservation"
+                                Icon="@Icons.Material.Filled.FormatListBulleted"
+                                Match="NavLinkMatch.All">
+                        All reservations
+                    </MudNavLink>
+                    <MudNavLink Href="/reservation/add"
+                                Icon="@Icons.Material.Filled.AddCircleOutline"
+                                Match="NavLinkMatch.All">
+                        Create reservation
+                    </MudNavLink>
+                </MudNavGroup>
+
+                <MudNavGroup Title="Service"
+                                Icon="@Icons.Material.Filled.Hotel"
+                                TitleIcon="@Icons.Material.Filled.Hotel"
+                                Expanded>
+                    <MudNavLink Href="/room"
+                                Icon="@Icons.Material.Filled.MeetingRoom"
+                                Match="NavLinkMatch.All">
+                        Rooms
+                    </MudNavLink>
+                    <MudNavGroup Title="Keykeeper"
+                        Icon="@Icons.Material.Filled.CleaningServices">
+                        <MudNavLink Href="/housekeeper"
+                                    Icon="@Icons.Material.Filled.List"
+                                    Match="NavLinkMatch.All">
+                            List
+                        </MudNavLink>
+                        <MudNavLink Href="/housekeeper/add"
+                                    Icon="@Icons.Material.Filled.Add"
+                                    Match="NavLinkMatch.All">
+                            Add
+                        </MudNavLink>
+                    </MudNavGroup>
+                </MudNavGroup>
+                <MudNavGroup Title="Reports" Icon="@Icons.Material.Filled.Dashboard">
+                    <MudNavLink Href="/report/active-by-date"
+                                Icon="@Icons.Material.Filled.CalendarMonth"
+                                Match="NavLinkMatch.Prefix">
+                        Active Reservations by Date
+                    </MudNavLink>
+                    <MudNavLink Href="/report/housekeeper-rooms"
+                                Icon="@Icons.Material.Filled.People"
+                                Match="NavLinkMatch.Prefix">
+                        Rooms by Housekeeper
+                    </MudNavLink>
+                    <MudNavLink Href="/report/available-rooms"
+                                Icon="@Icons.Material.Filled.Hotel"
+                                Match="NavLinkMatch.Prefix">
+                        Available Rooms by Period
+                    </MudNavLink>
+                </MudNavGroup>
+
+                <MudNavLink Href="/logs"
+                            Icon="@Icons.Material.Filled.Code"
+                            Match="NavLinkMatch.All">
+                    Logs
+                </MudNavLink>
+            }
+
+            <form action="Account/Logout" method="post" style="width: 100%;">
+                <AntiforgeryToken />
+                <input type="hidden" name="ReturnUrl" value="@currentUrl" />
+                <button type="submit" class="mud-nav-link mud-ripple" style="width: 100%; text-align: left;">
+                    <MudIcon Icon="@Icons.Material.Filled.Logout"
+                                Color="Color.Info"
+                                Class="mr-3"
+                                Style="vertical-align: middle;"></MudIcon>
+                    <span style="vertical-align: middle;">Logout</span>
+                </button>
+            </form>
+        </MudNavMenu>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private string? currentUrl;
+
+    protected override void OnInitialized()
+    {
+        currentUrl = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+        NavigationManager.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        currentUrl = NavigationManager.ToBaseRelativePath(e.Location);
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
+}

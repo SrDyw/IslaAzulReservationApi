@@ -1,0 +1,159 @@
+﻿@page "/client/add"
+@inject IHttpClientFactory HttpClientFactory;
+@inject ISnackbar Snackbar;
+@using IslaAzulReservationApi.Data.Models;
+@using Microsoft.AspNetCore.Authorization;
+
+@attribute [Authorize]
+
+<PageTitle>Add Client</PageTitle>
+
+<MudPaper Style="margin-top: 64px">
+    <MudGrid>
+        <MudItem xs="6" Style="padding-inline: 64px">
+            <MudText Typo="Typo.h4" Class="text-center mb-6" Color="Color.Primary">
+                Create new Client
+            </MudText>
+
+            <EditForm Model="@NewClient" OnValidSubmit="HandleValidSubmit">
+                <DataAnnotationsValidator />
+
+                <MudGrid>
+                    <!-- Nombre -->
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="NewClient.Name"
+                                      Label="First Name"
+                                      Placeholder="Enter first name"
+                                      Required="true"
+                                      Variant="Variant.Outlined"
+                                      Class="mb-4"
+                                      UserAttributes="@(new() { { "autocomplete", "given-name" } })" />
+                        <ValidationMessage For="@(() => NewClient.Name)" />
+                    </MudItem>
+
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="NewClient.LastNames"
+                                      Label="Last Name"
+                                      Placeholder="Enter last name"
+                                      Required="true"
+                                      Variant="Variant.Outlined"
+                                      Class="mb-4"
+                                      UserAttributes="@(new() { { "autocomplete", "family-name" } })" />
+                        <ValidationMessage For="@(() => NewClient.LastNames)" />
+                    </MudItem>
+                    <!-- Documento de Identidad -->
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="NewClient.CI"
+                                      Label="Identity Document"
+                                      Placeholder="Passport or ID number"
+                                      Required="true"
+                                      Variant="Variant.Outlined"
+                                      Class="mb-4"
+                                      AdornmentIcon="@Icons.Material.Filled.Badge" />
+                        <ValidationMessage For="@(() => NewClient.CI)" />
+                    </MudItem>
+
+
+                    <!-- Teléfono -->
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="NewClient.PhoneNumber"
+                                      Label="Phone Number"
+                                      Placeholder="+1 (555) 123-4567"
+                                      Required="true"
+                                      Variant="Variant.Outlined"
+                                      Class="mb-4"
+                                      AdornmentIcon="@Icons.Material.Filled.Phone" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <!-- Client Selection -->
+                        <MudSelect @bind-Value="NewClient.UserType" Variant="Variant.Outlined" Label="User type"
+                                   Placeholder="Select a user type" >
+                            @foreach (var state in Enum.GetValues(typeof(UserType)))
+                            {
+                                <MudSelectItem Value="(UserType)state">
+                                    @if ((UserType)state == UserType.VIP)
+                                    {
+                                        <MudText Color="Color.Warning">@state</MudText>
+                                    }
+                                    else
+                                    {
+                                        @state
+                                    }
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+
+                    <!-- Botones -->
+                    <MudItem xs="12" Style="margin-bottom: 64px">
+                        <LoadingButton IsLoading=IsLoading Content="Add client" Icon="@Icons.Material.Filled.PersonAdd" ButtonType="ButtonType.Submit" />
+                    </MudItem>
+                </MudGrid>
+            </EditForm>
+        </MudItem>
+        <MudItem xs="6">
+            <div style="display:flex; flex-direction:column;justify-content:center; align-items:center;width:100%; height: 100%">
+                <MudText Typo="Typo.h1" Style="font-size:3rem">Sign up a new Client</MudText>
+                <MudText Style="padding-inline:128px" Typo="Typo.body1" >Insert into the reservation system a new client who can be assigned to reservations</MudText>
+            </div>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+@code {
+    private Client NewClient { get; set; } = new()
+    {
+        CI = "",
+        LastNames = "",
+        Name = "",
+        PhoneNumber = "",
+    };
+    private bool IsLoading { get; set; }
+
+    private int UserTypeSelected { get; set; }
+
+    private async Task HandleValidSubmit()
+    {
+        if (Utils.IsValidPhoneNumber(NewClient.PhoneNumber) == false)
+        {
+            Snackbar.Add("Phone invalid", Severity.Error);
+            return;
+        }
+
+        try
+        {
+            IsLoading = true;
+            var client = HttpClientFactory.CreateClient("api");
+
+            var response = await client.PostAsJsonAsync("Client", NewClient);
+            if (response.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Client register successfuly", Severity.Success);
+                return;
+            }
+
+            var details = await response.Content.ReadAsStringAsync();
+            Snackbar.Add(details, Severity.Error);
+        }
+        catch
+        {
+            Snackbar.Add("Failed to connect with the server", Severity.Error);   
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void Cancel()
+    {
+        // Lógica para cancelar (podría navegar atrás)
+        NewClient = new()
+        {
+            CI = "",
+            LastNames = "",
+            Name = "",
+            PhoneNumber = ""
+        };
+    }
+}

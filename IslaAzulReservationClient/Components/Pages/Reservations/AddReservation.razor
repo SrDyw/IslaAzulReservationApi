@@ -1,0 +1,224 @@
+﻿@page "/reservation/add"
+
+@inject IHttpClientFactory HttpClientFactory;
+@inject ISnackbar Snackbar;
+@inject NavigationManager Navigation;
+@using IslaAzulReservationApi.Data.Models;
+@using Microsoft.AspNetCore.Authorization;
+
+@attribute [Authorize]
+
+<PageTitle>Create new reservation</PageTitle>
+
+@if (IsInitialLoading)
+{
+    <LoadingPaper/>
+}
+else 
+{
+    if (Clients.Count == 0)
+    {
+        <MudAlert Severity="Severity.Warning" OnClick="@(() => Navigation.NavigateTo("/client/add"))" Class="mt-4">
+            <MudText>There is no client registered to assing a reservation, click here to add one</MudText>
+        </MudAlert>
+    }
+    <MudPaper Style="margin-top: 32px; padding-inline: 128px; padding-bottom: 32px; padding-top: 64px">
+        <MudText Typo="Typo.h4">New reservation</MudText>
+        <MudText Typo="Typo.body2" Style="margin-bottom: 64px">Create a new reservation and assign it to a registered client</MudText>
+    
+        <EditForm Model="@NewReservation" OnValidSubmit="HandleValidSubmit">
+            <DataAnnotationsValidator />
+
+            <MudGrid>
+                <!-- Client Selection -->
+                <MudItem xs="12">
+                    <MudAutocomplete T="Client"
+                                     @bind-Value="SelectedClient"
+                                     SearchFunc="@SearchClients"
+                                     ToStringFunc="@(client => client != null ? $"{client.Name} {client.LastNames} - {client.CI}" : "")"
+                                     Label="Client"
+                                     Required="true"
+                                     Variant="Variant.Outlined"
+                                     Class="mb-4">
+                        <ItemTemplate Context="client">
+                            @($"{client.Name} {client.LastNames} - {client.CI}")
+                        </ItemTemplate>
+                    </MudAutocomplete>
+                    <ValidationMessage For="@(() => NewReservation.ClientId)" />
+                </MudItem>
+
+                <!-- Room Selection -->
+                <MudItem xs="12">
+                    <MudAutocomplete T="Room"
+                                     @bind-Value="SelectedRoom"
+                                     SearchFunc="@SearchRooms"
+                                     ToStringFunc="@(room => room != null ? room.Number : "")"
+                                     Label="Room"
+                                     Required="true"
+                                     Variant="Variant.Outlined"
+                                     Class="mb-4">
+                        <ItemTemplate Context="room">
+                            <div style="display:flex; gap: 8px">
+                                @room.Number
+                                @if (room.IsOutOfService)
+                                {
+                                    <MudChip T="string" Color="Color.Error" Variant="Variant.Outlined">Out of order</MudChip>
+                                }
+                            </div>
+                        </ItemTemplate>
+                    </MudAutocomplete>
+                    <ValidationMessage For="@(() => NewReservation.RoomId)" />
+                </MudItem>
+
+                <!-- Reservation Date -->
+                <MudItem xs="12">
+                    <MudDateRangePicker Label="Reservation period" @bind-DateRange="_dateRange" />
+                </MudItem>
+
+                <!-- Buttons -->
+                <MudItem xs="12" Style="margin-bottom: 64px">
+                    <div style="display: flex; gap: 16px;">
+                        <LoadingButton
+                                   Color="Color.Primary"
+                                   Icon="@Icons.Material.Filled.Add"
+                                   IsLoading="IsLoading"
+                                   Content="Create reservation"
+                                   ButtonType="ButtonType.Submit"/>
+                    </div>
+                </MudItem>
+            </MudGrid>
+        </EditForm>
+    </MudPaper>
+}
+@code {
+    [SupplyParameterFromQuery(Name = "clientId")]
+    public string? ClientId { get; set; }
+
+    private DateRange _dateRange = new DateRange(DateTime.Now.Date, DateTime.Now.AddDays(3).Date);
+    private Client? SelectedClient { get; set; }
+    private Room? SelectedRoom { get; set; }
+
+    private Reservation NewReservation { get; set; } = new()
+    {
+        RoomRentAmount = 10,
+        IsClientInHostel = false,
+        IsCancelled = false
+    };
+
+    private List<Client> Clients { get; set; } = new();
+    private List<Room> Rooms { get; set; } = new();
+    private bool IsLoading { get; set; }
+
+    private bool IsInitialLoading { get; set; } = true;
+
+    private HttpClient httpClient = new();
+
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender == false) return;
+
+        IsInitialLoading = true;
+        httpClient = HttpClientFactory.CreateClient("api");
+        await LoadClientsAndRooms();
+
+        IsInitialLoading = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadClientsAndRooms()
+    {
+        try
+        {
+            Clients = await httpClient.GetFromJsonAsync<List<Client>>("Client") ?? new();
+            Rooms = await httpClient.GetFromJsonAsync<List<Room>>("Room") ?? new();
+
+            if (int.TryParse(ClientId, out int clientIdInt))
+            {
+                SelectedClient = Clients.FirstOrDefault(x => x.Id == clientIdInt);
+            }
+        }
+        catch
+        {
+            Snackbar.Add("Failed to load clients and rooms", Severity.Error);
+        }
+    }
+
+    private async Task<IEnumerable<Client>> SearchClients(string searchText, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(searchText))
+            return Clients;
+
+        return Clients.Where(c =>
+            (c.Name?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (c.LastNames?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (c.CI?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false));
+    }
+
+    private async Task<IEnumerable<Room>> SearchRooms(string searchText, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(1);
+        if (string.IsNullOrWhiteSpace(searchText))
+            return Rooms;
+
+        return Rooms.Where(r =>
+            (r.Number?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false));
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        try
+        {
+            if (SelectedClient == null || SelectedRoom == null)
+            {
+                Snackbar.Add("Missing client or room", Severity.Error);
+                return;
+            }
+            NewReservation.ClientId = SelectedClient.Id;
+            NewReservation.RoomId = SelectedRoom.Id;
+
+            // Asignar fechas del DateRange
+            if (_dateRange.Start.HasValue)
+            {
+                NewReservation.CheckInDate = _dateRange.Start.Value;
+            }
+
+            if (_dateRange.End.HasValue)
+            {
+                NewReservation.CheckOutDate = _dateRange.End.Value;
+            }
+
+            // La fecha de reserva es hoy
+            NewReservation.ReservationDate = DateTime.Now;
+            NewReservation.RoomRentAmount = (decimal)(10.0 * (SelectedClient.UserType == UserType.VIP ? 0.9 /*10% off*/ : 1.0));
+
+            IsLoading = true;
+            var client = HttpClientFactory.CreateClient("api");
+
+            var response = await client.PostAsJsonAsync("Reservation", NewReservation);
+            if (response.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Reservation created successfully", Severity.Success);
+                Navigation.NavigateTo("/reservation");
+                return;
+            }
+
+            var details = await response.Content.ReadAsStringAsync();
+            Snackbar.Add(details, Severity.Error);
+        }
+        catch
+        {
+            Snackbar.Add("Failed to connect with the server", Severity.Error);
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void Cancel()
+    {
+        Navigation.NavigateTo("/reservations");
+    }
+}

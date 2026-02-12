@@ -1,0 +1,321 @@
+﻿@page "/reservation/detail/{id}"
+@inject ISnackbar Snackbar;
+@inject IHttpClientFactory HttpClientFactory;
+@inject IDialogService DialogService;
+@inject NavigationManager Navigation;
+
+@using IslaAzulReservationApi.Data.Models;
+
+@if (TargetReservation == null)
+{
+	if (IsLoading)
+	{
+		<MudAlert Severity="Severity.Info" NoIcon Class="mt-8 p-4">
+			<div style="display:flex; gap: 16px; justify-content:center; align-items:center">
+				<MudText Style="font-size: 2rem">Loading</MudText>
+				<MudProgressCircular Indeterminate Color="Color.Info" Size="Size.Medium" />
+			</div>
+		</MudAlert>
+	}
+	else 
+	{
+		<MudAlert Severity="Severity.Error" NoIcon Class="mt-8 p-4">
+				<MudText Style="font-size: 2rem">Reservation not found</MudText>
+		</MudAlert>
+	}
+}
+else
+{
+	@if (TargetClient == null)
+	{
+		<MudAlert Severity="Severity.Warning" NoIcon Class="mt-8 p-4">
+			<MudText Typo="Typo.h5">Target client has been removed from register</MudText>
+		</MudAlert>
+	}	
+	else 
+	{
+		<MudAlert Severity="TargetReservation.IsCancelled? Severity.Error: Severity.Success" NoIcon Class="mt-8 p-8 cursor-pointer" OnClick="@(() => Navigation.NavigateTo($"/client/detail/{TargetClient.Id}"))">
+			<MudText>Reservation for</MudText>
+			<MudText Typo="Typo.h5">@($"{TargetClient.Name} {TargetClient.LastNames}")</MudText>
+			@if (TargetReservation.IsCancelled)
+			{
+				<MudChip T="string" Color="Color.Error">Cancelled</MudChip>
+			}
+			else
+			{
+				<MudChip T="string" Color="Color.Success">Active</MudChip>
+				if (TargetReservation.IsClientInHostel)
+				{
+					<MudChip T="string" Color="Color.Secondary">Client in hotel</MudChip>
+				}
+				else if (DateTime.Now.Date > TargetReservation.CheckInDate.Date)
+				{
+					<MudChip T="string" Color="Color.Primary">Client late</MudChip>
+				}
+			}
+			@if (TargetClient.UserType == UserType.VIP)
+			{
+				<MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.StarRate">VIP</MudChip>
+			}
+		</MudAlert>
+
+		<div style="margin-top:32px"/>
+		<MudGrid>
+			<MudItem xs="6">
+				<MudText Typo="Typo.h6">Reservation details</MudText>
+				<MudAlert Severity="Severity.Info" NoIcon Style="margin-bottom: 16px">
+					<MudText>Amount</MudText>
+					<MudText Typo="Typo.h6">@TargetReservation.RoomRentAmount</MudText>
+				</MudAlert>
+				<MudAlert Variant="Variant.Outlined" Severity="Severity.Info" NoIcon>
+					<MudText Typo="Typo.h6">Edit</MudText>
+					<MudGrid>
+						<MudItem xs="12">
+							<MudDateRangePicker Label="Reservation period" @bind-DateRange="DateRange" />
+						</MudItem>
+						<MudItem xs="12">
+							<MudAutocomplete T="Client"
+											 @bind-Value="TargetClient"
+											 SearchFunc="@SearchClients"
+											 ToStringFunc="@(client => client != null ? $"{client.Name} {client.LastNames} - {client.CI}" : "")"
+											 Label="Client"
+											 Variant="Variant.Outlined"
+											 Class="mb-4">
+								<ItemTemplate Context="client">
+									@($"{client.Name} {client.LastNames} - {client.CI}")
+								</ItemTemplate>
+							</MudAutocomplete>
+						</MudItem>
+
+						<!-- Room Selection -->
+						<MudItem xs="12">
+							<MudAutocomplete T="Room"
+											 @bind-Value="TargetRoom"
+											 SearchFunc="@SearchRooms"
+											 ToStringFunc="@(room => room != null ? room.Number : "")"
+											 Label="Room"
+											 Variant="Variant.Outlined"
+											 Class="mb-4">
+								<ItemTemplate Context="room">
+									<div style="display:flex; gap: 8px;justify-content:start; align-items:center">
+										@room.Number
+										@if (room.IsOutOfService)
+										{
+											<MudChip T="string" Color="Color.Error" Variant="Variant.Outlined" Size="Size.Small">Out of order</MudChip>
+										}
+									</div>
+								</ItemTemplate>
+							</MudAutocomplete>
+						</MudItem>
+						<MudItem xs="12">
+							<MudButton Color="Color.Primary" OnClick="UpdateReservation">Apply changes</MudButton>
+						</MudItem>
+					</MudGrid>
+
+				</MudAlert>
+			</MudItem>
+			<MudItem xs="6">
+				<MudText Typo="Typo.h6">Cancellation options</MudText>
+				@if (!TargetReservation.IsCancelled)
+				{
+					<MudAlert Severity="Severity.Info" Style="font-size:1.25rem">
+						You can only cancel a reservation if the client is not in hotel on date
+					</MudAlert>
+					<MudButton Style="width: 100%" OnClick="CancelReservation" StartIcon="@Icons.Material.Filled.Close" Color="Color.Error" Variant="Variant.Filled">Cancel Reservation</MudButton>
+				}
+				else
+				{
+					<MudAlert Severity="Severity.Error" NoIcon Style="font-size: 2.15rem">
+						<MudText Typo="Typo.body2">Cancellation Reason</MudText>
+						<MudText Style="font-size: 2.25rem">@TargetReservation.CancellationReason</MudText>
+					</MudAlert>
+					<MudAlert NoIcon Severity="Severity.Normal" Style="font-size:2rem">
+						<MudText>Cancellation date</MudText>
+						<MudText>@TargetReservation.CancellationDate</MudText>
+					</MudAlert>
+				}
+			</MudItem>
+		</MudGrid>
+	}
+}
+@code {
+	[Parameter]
+	public string? Id { get; set; }
+
+
+	private int _id = -1;
+	private HttpClient _client = new();
+	private Reservation? TargetReservation;
+	private Client? TargetClient;
+	private Room? TargetRoom;
+	private bool IsLoading { get; set; } = true;
+
+
+
+
+	private IEnumerable<Client> Clients = [];
+	private IEnumerable<Room> Rooms = [];
+
+	private DateRange DateRange { get; set; } = new();
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender == false) return;
+
+		if (int.TryParse(Id, out _id) == false)
+		{
+			Snackbar.Add($"Invalid Param - Id {Id}", Severity.Error);
+			IsLoading = false;
+			await InvokeAsync(StateHasChanged);
+			return;
+		}
+
+		_client = HttpClientFactory.CreateClient("api");
+		try
+		{
+			TargetReservation = await _client.GetFromJsonAsync<Reservation>($"Reservation/{Id}");
+			if (TargetReservation != null)
+			{
+				Clients = await _client.GetFromJsonAsync<IEnumerable<Client>>("Client") ?? [];
+				Rooms = await _client.GetFromJsonAsync<IEnumerable<Room>>("Room") ?? [];
+				TargetClient = Clients.FirstOrDefault(x => x.Id == TargetReservation.ClientId);
+				TargetRoom = Rooms.FirstOrDefault(x => x.Id == TargetReservation.RoomId);
+
+				DateRange = new DateRange(TargetReservation.CheckInDate.Date, TargetReservation.CheckOutDate);
+			}
+
+		} 
+		catch(Exception ex)
+		{
+			Snackbar.Add(ex.Message, Severity.Error);
+		}
+		finally
+		{
+			IsLoading = false;
+			await InvokeAsync(StateHasChanged);
+		}
+
+
+	}
+
+	private async Task UpdateReservation()
+	{
+		var reservation = TargetReservation;
+		var parameters = new DialogParameters<ConfirmationDialog>
+		{
+			{ x => x.ContentText, $"Are you sure you want to update this reservation? This action cannot be undone." },
+			{ x => x.ButtonText, "Update" },
+			{ x => x.Color, Color.Primary }
+		};
+
+		var options = new DialogOptions() { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+		var dialog = await DialogService.ShowAsync<ConfirmationDialog>("Update Reservation", parameters, options);
+		var result = await dialog.Result;
+
+		if (result is {Canceled:false, Data: true})
+		{
+			if (TargetClient == null)
+			{
+				Snackbar.Add("Client not found", Severity.Error);
+				return;
+			}
+			if (TargetRoom == null)
+			{
+				Snackbar.Add("Room not found", Severity.Error);
+				return;
+			}
+
+			var updateRequest = new ReservationUpdateDTO
+			{
+				CheckInDate = DateRange.Start ?? new(),
+				CheckOutDate = DateRange.End ?? new(),
+				ClientId = TargetClient.Id,
+				RoomId = TargetRoom.Id
+			};
+			try
+			{
+				var response = await _client.PutAsJsonAsync<ReservationUpdateDTO>($"Reservation/{Id}", updateRequest);
+				if (response.IsSuccessStatusCode)
+				{
+					Snackbar.Add("Reservations updated successfuly");
+					Navigation.Refresh(forceReload: true);
+				}
+				else
+				{
+					var message = await response.Content.ReadAsStringAsync();
+					Snackbar.Add(message, Severity.Error);
+				}
+			}
+			catch(Exception)
+			{
+				Snackbar.Add("Bad connection settings", Severity.Error);	
+			}
+		}
+	}
+
+	private async Task<IEnumerable<Client>> SearchClients(string searchText, CancellationToken cancellationToken = default)
+	{
+		if (string.IsNullOrWhiteSpace(searchText))
+			return Clients;
+
+		return Clients.Where(c =>
+			(c.Name?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false) ||
+			(c.LastNames?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false) ||
+			(c.CI?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false));
+	}
+
+	private async Task<IEnumerable<Room>> SearchRooms(string searchText, CancellationToken cancellationToken = default)
+	{
+		if (string.IsNullOrWhiteSpace(searchText))
+			return Rooms;
+
+		return Rooms.Where(r =>
+			(r.Number?.Contains(searchText, StringComparison.OrdinalIgnoreCase) ?? false));
+	}
+
+	private async Task CancelReservation()
+	{
+		var reservation = TargetReservation;
+		var parameters = new DialogParameters<CancellationRequestDialog>
+		{
+			{ x => x.ContentText, $"Are you sure you want to cancel this reservation? This action cannot be undone." },
+			{ x => x.ButtonText, "Cancel Reservation" },
+			{ x => x.Color, Color.Primary }
+		};
+
+		var options = new DialogOptions() { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+		var dialog = await DialogService.ShowAsync<CancellationRequestDialog>("Cancel Reservation", parameters, options);
+		var result = await dialog.Result;
+
+		if (result is { Canceled: false })
+		{
+			try
+			{
+				var httpClient = HttpClientFactory.CreateClient("api");
+				var response = await httpClient.PostAsJsonAsync<CancellationRequest>($"Reservation/{reservation.Id}/cancel", new CancellationRequest
+				{
+					Reason = result.Data?.ToString() ?? ""
+				});
+
+				if (response.IsSuccessStatusCode)
+				{
+					Snackbar.Add("Reservation cancelled successfully", Severity.Success);
+					Navigation.Refresh(forceReload:true);
+				}
+				else
+				{
+					var errorMessage = await response.Content.ReadAsStringAsync();
+					Snackbar.Add($"Failed to cancel reservation: {errorMessage}", Severity.Error);
+				}
+			}
+			catch (Exception ex)
+			{
+				Console.WriteLine(ex);
+				Snackbar.Add("Server is not available", Severity.Error);
+			}
+		}
+	}
+
+}

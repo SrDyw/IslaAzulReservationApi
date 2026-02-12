@@ -1,0 +1,311 @@
+﻿@page "/client/detail/{id}"
+@inject ISnackbar Snackbar;
+@inject IHttpClientFactory HttpClientFactory;
+@inject IDialogService DialogService;
+@inject NavigationManager Navigation;
+
+@using IslaAzulReservationApi.Data.Models;
+
+@if (TargetClient == null)
+{
+    if (IsLoading)
+    {
+        <LoadingPaper/>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Error" NoIcon Class="mt-8 p-4">
+            <MudText Style="font-size: 2rem">Client not found</MudText>
+        </MudAlert>
+    }
+}
+else
+{
+    <MudAlert Severity="Severity.Info" NoIcon Class="mt-8 p-8">
+        <MudText>Client details</MudText>
+        <MudText Typo="Typo.h5">@($"{TargetClient.Name} {TargetClient.LastNames}")</MudText>
+        <MudChip T="string" Color="Color.Primary">CI: @TargetClient.CI</MudChip>
+        <MudChip T="string" Color="Color.Info">Phone: @TargetClient.PhoneNumber</MudChip>
+        @if (TargetClient.UserType == UserType.VIP)
+        {
+            <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.StarRate">VIP</MudChip>
+        }
+    </MudAlert>
+
+    <div style="margin-top:32px" />
+    <MudGrid>
+        <MudItem xs="4">
+            <MudText Typo="Typo.h6">Personal information</MudText>
+
+            <MudGrid>
+                <!-- Nombre -->
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="TargetClient.Name"
+                                  Label="First Name"
+                                  Placeholder="Enter first name"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4" />
+                </MudItem>
+
+                <!-- Apellidos -->
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="TargetClient.LastNames"
+                                  Label="Last Name"
+                                  Placeholder="Enter last name"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4" />
+                </MudItem>
+
+                <!-- CI -->
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="TargetClient.CI"
+                                  Label="Identity Document"
+                                  Placeholder="Passport or ID number"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4"
+                                  AdornmentIcon="@Icons.Material.Filled.Badge" />
+                </MudItem>
+
+                <!-- Teléfono -->
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="TargetClient.PhoneNumber"
+                                  Label="Phone Number"
+                                  Placeholder="+1 (555) 123-4567"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Class="mb-4"
+                                  AdornmentIcon="@Icons.Material.Filled.Phone" />
+                </MudItem>
+
+                <!-- Botones -->
+                <MudItem xs="12">
+                    <MudButton Color="Color.Primary" OnClick="UpdateClient" StartIcon="@Icons.Material.Filled.Save">
+                        Save changes
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudItem>
+
+        <MudItem xs="8">
+            <MudText Typo="Typo.h6">Reservation history</MudText>
+
+            @if (ClientReservations != null && ClientReservations.Any())
+            {
+                <MudDataGrid T="ReservationView"
+                             Items="ReservationViewItems"
+                             Filterable="true"
+                             FilterMode="DataGridFilterMode.ColumnFilterMenu"
+                             RowClass="cursor-pointer"
+                             Loading="IsLoadingReservations"
+                             RowClick="OnReservationRowClick"
+                             Hover>
+                    <Columns>
+                        <PropertyColumn Property="x => x.RoomNumber" Title="Room" />
+                        <PropertyColumn Property="x => x.CheckInDate" Title="Check-in" />
+                        <PropertyColumn Property="x => x.CheckOutDate" Title="Check-out" />
+                        <PropertyColumn Property="x => x.Status" Title="Status">
+                            <CellTemplate>
+                                @if (context.Item.IsCancelled)
+                                {
+                                    <MudChip T="string" Color="Color.Error" Size="Size.Small">Cancelled</MudChip>
+                                }
+                                else if (context.Item.IsClientInHostel)
+                                {
+                                    <MudChip T="string" Color="Color.Success" Size="Size.Small">Checked-in</MudChip>
+                                }
+                                else if (context.Item.CheckInDate > DateTime.Now)
+                                {
+                                    <MudChip T="string" Color="Color.Warning" Size="Size.Small">Upcoming</MudChip>
+                                }
+                                else
+                                {
+                                    <MudChip T="string" Color="Color.Info" Size="Size.Small">Completed</MudChip>
+                                }
+                            </CellTemplate>
+                        </PropertyColumn>
+                        <PropertyColumn Property="x => x.RoomRentAmount" Title="Amount" />
+                    </Columns>
+                </MudDataGrid>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Info" Style="margin-top: 16px;">
+                    No reservations found for this client.
+                </MudAlert>
+            }
+
+            <!-- Add New Reservation -->
+            <div style="margin-top: 32px">
+                <MudText Typo="Typo.h6" Class="mb-4">Create new reservation</MudText>
+                <MudButton Color="Color.Success" Variant="Variant.Outlined" OnClick="@(() => CreateNewReservation())"
+                           StartIcon="@Icons.Material.Filled.Add" FullWidth="true">
+                    Create Reservation for this Client
+                </MudButton>
+            </div>
+        </MudItem>
+    </MudGrid>
+}
+@code {
+    [Parameter]
+    public string? Id { get; set; }
+
+    private int _id = -1;
+    private HttpClient _client = new();
+    private Client? TargetClient;
+    private bool IsLoading { get; set; } = true;
+    private bool IsLoadingReservations { get; set; } = false;
+
+    // Para las reservaciones del cliente
+    private List<Reservation> ClientReservations = new();
+    private IEnumerable<Room> AllRooms = [];
+    private IEnumerable<ReservationView> ReservationViewItems = [];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender == false) return;
+
+        if (int.TryParse(Id, out _id) == false)
+        {
+            Snackbar.Add($"Invalid Param - Id {Id}", Severity.Error);
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _client = HttpClientFactory.CreateClient("api");
+        try
+        {
+            // Cargar cliente
+            TargetClient = await _client.GetFromJsonAsync<Client>($"Client/{Id}");
+
+            if (TargetClient != null)
+            {
+                // Cargar habitaciones para mostrar números
+                AllRooms = await _client.GetFromJsonAsync<IEnumerable<Room>>("Room") ?? [];
+
+                // Cargar reservaciones del cliente
+                await LoadClientReservations();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadClientReservations()
+    {
+        IsLoadingReservations = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            // Obtener todas las reservaciones y filtrar por cliente
+            var allReservations = await _client.GetFromJsonAsync<IEnumerable<Reservation>>("Reservation") ?? [];
+            ClientReservations = allReservations.Where(r => r.ClientId == _id).ToList();
+
+            // Crear vista para mostrar
+            ReservationViewItems = ClientReservations.Select(reservation =>
+            {
+                var room = AllRooms.FirstOrDefault(r => r.Id == reservation.RoomId);
+                return new ReservationView
+                {
+                    Id = reservation.Id,
+                    RoomNumber = room?.Number ?? "N/A",
+                    CheckInDate = reservation.CheckInDate,
+                    CheckOutDate = reservation.CheckOutDate,
+                    RoomRentAmount = reservation.RoomRentAmount,
+                    IsCancelled = reservation.IsCancelled,
+                    IsClientInHostel = reservation.IsClientInHostel,
+                    Status = reservation.IsCancelled ? "Cancelled" :
+                            reservation.IsClientInHostel ? "Checked-in" :
+                            reservation.CheckInDate > DateTime.Now ? "Upcoming" : "Completed"
+                };
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading reservations: {ex.Message}", Severity.Error);
+            ClientReservations = new List<Reservation>();
+            ReservationViewItems = new List<ReservationView>();
+        }
+        finally
+        {
+            IsLoadingReservations = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task UpdateClient()
+    {
+        if (TargetClient != null && Utils.IsValidPhoneNumber(TargetClient.PhoneNumber))
+        {
+            Snackbar.Add("Selected phone is invalid", Severity.Error);
+            return;    
+        }
+
+        var parameters = new DialogParameters<ConfirmationDialog>
+        {
+            { x => x.ContentText, $"Are you sure you want to update this client's information?" },
+            { x => x.ButtonText, "Update" },
+            { x => x.Color, Color.Primary }
+        };
+
+        var options = new DialogOptions() { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+        var dialog = await DialogService.ShowAsync<ConfirmationDialog>("Update Client", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: true })
+        {
+            try
+            {
+                var response = await _client.PutAsJsonAsync<Client>($"Client/{Id}", TargetClient);
+                if (response.IsSuccessStatusCode)
+                {
+                    Snackbar.Add("Client updated successfully", Severity.Success);
+                    Navigation.Refresh(forceReload: true);
+                }
+                else
+                {
+                    var message = await response.Content.ReadAsStringAsync();
+                    Snackbar.Add(message, Severity.Error);
+                }
+            }
+            catch (Exception)
+            {
+                Snackbar.Add("Bad connection settings", Severity.Error);
+            }
+        }
+    }
+
+    private void CreateNewReservation()
+    {
+        // Navegar a la página de creación de reservación con el ID del cliente pre-seleccionado
+        Navigation.NavigateTo($"/reservation/add?clientId={_id}");
+    }
+
+    public class ReservationView
+    {
+        public int Id { get; set; }
+        public required string RoomNumber { get; set; }
+        public DateTime CheckInDate { get; set; }
+        public DateTime CheckOutDate { get; set; }
+        public decimal RoomRentAmount { get; set; }
+        public bool IsCancelled { get; set; }
+        public bool IsClientInHostel { get; set; }
+        public required string Status { get; set; }
+    }
+    private void OnReservationRowClick(DataGridRowClickEventArgs<ReservationView> args)
+    {
+        Navigation.NavigateTo($"reservation/detail/{args.Item.Id}");
+    }
+}

@@ -1,0 +1,322 @@
+﻿@page "/room"
+@using Microsoft.AspNetCore.Authorization;
+@using IslaAzulReservationApi.Data.Models;
+@attribute [Authorize]
+
+@inject IHttpClientFactory HttpClientFactory;
+@inject ISnackbar Snackbar;
+@inject IDialogService DialogService;
+@inject NavigationManager Navigation;
+
+<MudText Typo="Typo.h5">Rooms</MudText>
+
+@* <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.CalendarMonth">
+    <MudDateRangePicker DateRange="DateRange"
+                        DateRangeChanged="OnDateRangeChanged"
+                        Label="Filter by availability"
+                        Style="width: 100%" />
+
+    @if (DateRange?.Start != null && DateRange?.End != null)
+    {
+        <MudText Typo="Typo.body2" Style="margin-top: 8px;">
+            Showing rooms available from @DateRange.Start.Value.ToString("MM/dd/yyyy") to @DateRange.End.Value.ToString("MM/dd/yyyy")
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                       OnClick="ClearDateFilter" Style="margin-left: 8px;">
+                Clear filter
+            </MudButton>
+        </MudText>
+    }
+</MudAlert> *@
+
+<MudDataGrid T="RoomView"
+             Items="Elements"
+             Filterable="Filterable"
+             FilterMode="DataGridFilterMode.ColumnFilterRow"
+             QuickFilter="QuickFilter"
+             Loading="IsLoading"
+             Hover>
+    <ToolBarContent>
+        <MudSpacer />
+        <MudToggleIconButton Style="margin-inline: 20px;" @bind-Toggled="Filterable"
+                             Icon="@Icons.Material.Filled.FilterAltOff" Color="@Color.Error"
+                             ToggledIcon="@Icons.Material.Filled.FilterAlt" ToggledColor="@Color.Success"
+                             title="@(Filterable ? "On" : "Off")" />
+        <MudTextField @bind-Value="_searchString"
+                      Placeholder="Search"
+                      Adornment="Adornment.Start"
+                      Immediate="true"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      IconSize="Size.Medium"
+                      Class="mt-0"
+                      OnInput="OnSearchInput" />
+    </ToolBarContent>
+    <Columns>
+        <PropertyColumn Property="x => x.Number" Title="Number" />
+        <PropertyColumn Property="x => x.ServiceState" Title="Service">
+            <CellTemplate>
+                <div @onclick:stopPropagation>
+                    <MudChip T="string"
+                             Color="context.Item.ServiceState == RoomServiceState.OutOfOrder ? Color.Error : Color.Success"
+                             OnClick="@(() => ToggleRoomServiceState(context.Item))"
+                             Class="cursor-pointer"
+                             Clickable="true">
+                        @if (context.Item.ServiceState == RoomServiceState.OutOfOrder)
+                        {
+                            @:Out of Service
+                        }
+                        else
+                        {
+                            @:Active
+                        }
+                    </MudChip>
+                </div>
+            </CellTemplate>
+        </PropertyColumn>
+        @* <PropertyColumn Property="x => x.IsAvailableInPeriod" Title="Availability">
+            <CellTemplate>
+                @if (DateRange?.Start != null && DateRange?.End != null)
+                {
+                    @if (context.Item.IsAvailableInPeriod)
+                    {
+                        <MudChip T="string" Color="Color.Success" Size="Size.Small">Available</MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Color="Color.Warning" Size="Size.Small">Occupied</MudChip>
+                    }
+                }
+                else
+                {
+                    <MudChip T="string" Color="Color.Info" Size="Size.Small">Select dates</MudChip>
+                }
+            </CellTemplate>
+        </PropertyColumn> *@
+    </Columns>
+    <PagerContent>
+        <MudDataGridPager T="RoomView" PageSizeOptions="new int[] { 15, 30, 100 }" />
+    </PagerContent>
+</MudDataGrid>
+
+@code {
+    private List<RoomView> Elements { get; set; } = new();
+    private List<Reservation> AllReservations { get; set; } = new();
+    private bool Filterable { get; set; } = false;
+
+    private string _searchString = "";
+    private bool IsLoading { get; set; }
+
+    private IEnumerable<Room> AllRooms { get; set; } = [];
+
+    private DateRange? DateRange;
+
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await LoadAllData();
+    }
+
+    private async Task LoadAllData()
+    {
+        IsLoading = true;
+        await InvokeAsync(StateHasChanged);
+
+        var client = HttpClientFactory.CreateClient("api");
+        try
+        {
+            // Cargar todas las reservaciones para cálculo de disponibilidad
+            AllReservations = (await client.GetFromJsonAsync<IEnumerable<Reservation>>("Reservation") ?? []).ToList();
+
+            // Cargar habitaciones iniciales
+            await LoadRooms();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to connect to the server", Severity.Error);
+            Console.WriteLine(ex);
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadRooms()
+    {
+        var client = HttpClientFactory.CreateClient("api");
+        IsLoading = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            string url = "Room";
+
+            AllRooms = await client.GetFromJsonAsync<IEnumerable<Room>>("Room") ?? [];
+
+            // Construir query string con el formato que muestra tu ejemplo
+            if (DateRange?.Start != null && DateRange?.End != null)
+            {
+                var startDateStr = Uri.EscapeDataString(DateRange.Start.Value.ToString("MM/dd/yyyy"));
+                var endDateStr = Uri.EscapeDataString(DateRange.End.Value.ToString("MM/dd/yyyy"));
+                url = $"Room?startDate={startDateStr}&endDate={endDateStr}";
+            }
+
+            var roomsAvailable = await client.GetFromJsonAsync<IEnumerable<Room>>(url) ?? [];
+
+            // Convertir a RoomView con información de disponibilidad
+            Elements = AllRooms.Select(room =>
+            {
+                return new RoomView
+                {
+                    Id = room.Id,
+                    Number = room.Number,
+                    IsOutOfService = room.IsOutOfService,
+                    ServiceState = room.IsOutOfService ? RoomServiceState.OutOfOrder : RoomServiceState.Active,
+                    IsAvailableInPeriod = roomsAvailable.FirstOrDefault(x => x.Id == room.Id) != null
+                };
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Error loading rooms", Severity.Error);
+            Console.WriteLine(ex);
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task ToggleRoomServiceState(RoomView room)
+    {
+        var newState = room.ServiceState == RoomServiceState.Active
+            ? RoomServiceState.OutOfOrder
+            : RoomServiceState.Active;
+
+        var newStateText = newState == RoomServiceState.OutOfOrder ? "Out of Service" : "Active";
+        var currentStateText = room.ServiceState == RoomServiceState.Active ? "Active" : "Out of Service";
+
+        var parameters = new DialogParameters<ConfirmationDialog>
+        {
+            { x => x.ContentText, $"Are you sure you want to change room {room.Number} from <strong>{currentStateText}</strong> to <strong>{newStateText}</strong>?" },
+            { x => x.ButtonText, $"Change to {newStateText}" },
+            { x => x.Color, newState == RoomServiceState.OutOfOrder ? Color.Error : Color.Success },
+        };
+
+        var options = new DialogOptions()
+        {
+            CloseButton = true,
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true
+        };
+
+        var dialog = await DialogService.ShowAsync<ConfirmationDialog>("Change Room Service State", parameters, options);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled)
+        {
+            if (result.Data != null && (bool)result.Data == true)
+            {
+                await UpdateRoomServiceState(room, newState);
+            }
+        }
+    }
+
+    private async Task UpdateRoomServiceState(RoomView room, RoomServiceState newState)
+    {
+        var client = HttpClientFactory.CreateClient("api");
+        try
+        {
+            var response = await client.GetAsync($"Room/out/{room.Id}?state={newState == RoomServiceState.OutOfOrder}");
+
+            if (response.IsSuccessStatusCode)
+            {
+                // Actualizar el estado localmente
+                var roomToUpdate = Elements.FirstOrDefault(r => r.Id == room.Id);
+                if (roomToUpdate != null)
+                {
+                    roomToUpdate.ServiceState = newState;
+                    roomToUpdate.IsOutOfService = newState == RoomServiceState.OutOfOrder;
+
+                    // Si está fuera de servicio, no puede estar disponible
+                    if (newState == RoomServiceState.OutOfOrder)
+                    {
+                        roomToUpdate.IsAvailableInPeriod = false;
+                    }
+                }
+
+                Snackbar.Add($"Room {room.Number} service state updated successfully", Severity.Success);
+                await InvokeAsync(StateHasChanged);
+            }
+            else
+            {
+                var errorMessage = await response.Content.ReadAsStringAsync();
+                Snackbar.Add($"Error: {errorMessage}", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to update room service state", Severity.Error);
+            Console.WriteLine(ex);
+        }
+    }
+
+    private void OnDateRangeChanged(DateRange? newDateRange)
+    {
+        DateRange = newDateRange;
+        Task.Run(async () => await LoadRooms());
+    }
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        _searchString = e.Value?.ToString() ?? "";
+        ApplySearchFilter();
+    }
+
+    private void ApplySearchFilter()
+    {
+        if (string.IsNullOrWhiteSpace(_searchString))
+        {
+            StateHasChanged();
+            return;
+        }
+        StateHasChanged();
+    }
+
+    private async Task ClearDateFilter()
+    {
+        DateRange = null;
+        await LoadRooms();
+    }
+
+    private Func<RoomView, bool> QuickFilter => x =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchString))
+        {
+            return true;
+        }
+        return x.Number.Contains(_searchString, StringComparison.OrdinalIgnoreCase);
+    };
+
+    private void OnRowClick(DataGridRowClickEventArgs<RoomView> room)
+    {
+        Navigation.NavigateTo($"/room/details/{room.Item.Id}");
+    }
+
+    public class RoomView
+    {
+        public int Id { get; set; }
+        public required string Number { get; set; }
+        public bool IsOutOfService { get; set; }
+        public RoomServiceState ServiceState { get; set; }
+        public bool IsAvailableInPeriod { get; set; }
+    }
+
+    public enum RoomServiceState
+    {
+        Active,
+        OutOfOrder
+    }
+}

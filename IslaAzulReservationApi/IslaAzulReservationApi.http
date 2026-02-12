@@ -1,0 +1,6 @@
+@IslaAzulReservationApi_HostAddress = http://localhost:5201
+
+GET {{IslaAzulReservationApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

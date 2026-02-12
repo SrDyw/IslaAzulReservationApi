@@ -1,0 +1,264 @@
+﻿@page "/report/available-rooms"
+@using Microsoft.AspNetCore.Authorization
+@using IslaAzulReservationApi.Data.Models
+@attribute [Authorize]
+
+@inject IHttpClientFactory HttpClientFactory
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<MudText Typo="Typo.h5">Available Rooms by Period</MudText>
+<MudText Typo="Typo.body2" Class="mb-6">Select a date range to view available rooms</MudText>
+
+<MudAlert Severity="Severity.Info" NoIcon Class="mb-6">
+    <MudDateRangePicker @bind-DateRange="DateRange"
+                        Label="Select period"
+                        MinDate="@DateTime.Today"
+                        AdornmentIcon="@Icons.Material.Filled.CalendarMonth"
+                        Variant="Variant.Outlined"
+                        Style="min-width: 400px" />
+
+    @if (DateRange?.Start != null && DateRange?.End != null)
+    {
+        <MudText Typo="Typo.body2" Style="margin-top: 16px;">
+            Showing rooms available from <strong>@DateRange.Start.Value.ToString("MM/dd/yyyy")</strong> 
+            to <strong>@DateRange.End.Value.ToString("MM/dd/yyyy")</strong>
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                       OnClick="ClearDateFilter" Style="margin-left: 8px;">
+                Clear
+            </MudButton>
+        </MudText>
+    }
+</MudAlert>
+
+@if (IsLoading)
+{
+    <div style="display:flex; justify-content:center; align-items:center; padding: 48px;">
+        <MudProgressCircular Indeterminate="true" Size="Size.Large" />
+        <MudText Class="ml-4">Loading available rooms...</MudText>
+    </div>
+}
+else if (DateRange?.Start != null && DateRange?.End != null)
+{
+    <MudDataGrid T="AvailableRoomView"
+                 Items="AvailableRoomsElements"
+                 FilterMode="DataGridFilterMode.ColumnFilterRow"
+                 Hover="true"
+                 Bordered="true"
+                 Elevation="1">
+        <ToolBarContent>
+            <MudText Typo="Typo.subtitle1">
+                <MudIcon Icon="@Icons.Material.Filled.Hotel" Class="mr-2" />
+                @AvailableRoomsElements.Count() room(s) available
+            </MudText>
+            <MudSpacer />
+            <MudTextField @bind-Value="_searchString"
+                          Placeholder="Search room"
+                          Adornment="Adornment.Start"
+                          Immediate="true"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          IconSize="Size.Medium"
+                          OnInput="OnSearchInput" />
+        </ToolBarContent>
+        <Columns>
+            <PropertyColumn Property="x => x.Number" Title="Room Number">
+                <CellTemplate>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <MudIcon Icon="@Icons.Material.Filled.Hotel" Size="Size.Small" Color="Color.Primary" />
+                        <strong>@context.Item.Number</strong>
+                    </div>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="x => x.Floor" Title="Floor">
+                <CellTemplate>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">
+                        Floor @context.Item.Floor
+                    </MudChip>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="x => x.Rate" Title="Rate">
+                <CellTemplate>
+                    <MudText>
+                        <strong>$@context.Item.Rate</strong> / night
+                    </MudText>
+                </CellTemplate>
+            </PropertyColumn>
+        </Columns>
+        <PagerContent>
+            <MudDataGridPager T="AvailableRoomView" PageSizeOptions="new int[] { 10, 25, 50 }" />
+        </PagerContent>
+    </MudDataGrid>
+
+    @if (!AvailableRoomsElements.Any())
+    {
+        <MudAlert Severity="Severity.Warning" Class="mt-4" Icon="@Icons.Material.Filled.Info">
+            No rooms available for the selected period.
+        </MudAlert>
+    }
+}
+else
+{
+    <MudPaper Class="d-flex flex-column align-center justify-center pa-8" Elevation="0">
+        <MudIcon Icon="@Icons.Material.Filled.CalendarMonth" Size="Size.Large" Color="Color.Primary" />
+        <MudText Typo="Typo.h6" Class="mt-4">Select a date range</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Choose check-in and check-out dates to view available rooms
+        </MudText>
+    </MudPaper>
+}
+
+@code {
+    private DateRange? _dateRange;
+    
+    private DateRange? DateRange 
+    { 
+        get => _dateRange; 
+        set
+        {
+            if (value != _dateRange)
+            {
+                _dateRange = value;
+                OnDateRangeChanged(value);
+            }
+        }
+    }
+
+    private List<AvailableRoomView> AvailableRoomsElements { get; set; } = new();
+    private bool IsLoading { get; set; }
+    private string _searchString = "";
+
+    // Datos maestros
+    private List<Room> AllRooms { get; set; } = new();
+    private List<Reservation> AllReservations { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMasterData();
+    }
+
+    private async Task LoadMasterData()
+    {
+        var client = HttpClientFactory.CreateClient("api");
+        try
+        {
+            // Cargar todas las habitaciones
+            AllRooms = (await client.GetFromJsonAsync<IEnumerable<Room>>("Room") ?? []).ToList();
+            
+            // Cargar todas las reservaciones para cálculo de disponibilidad
+            AllReservations = (await client.GetFromJsonAsync<IEnumerable<Reservation>>("Reservation") ?? []).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to load master data", Severity.Error);
+            Console.WriteLine(ex);
+        }
+    }
+
+    private void OnDateRangeChanged(DateRange? newDateRange)
+    {
+        _dateRange = newDateRange;
+        Task.Run(async () =>
+        {
+            if (newDateRange?.Start != null && newDateRange?.End != null)
+            {
+                await LoadAvailableRooms(newDateRange.Start.Value, newDateRange.End.Value);
+            }
+            else
+            {
+                AvailableRoomsElements.Clear();
+            }
+            await InvokeAsync(StateHasChanged);
+        });
+    }
+
+    private async Task LoadAvailableRooms(DateTime startDate, DateTime endDate)
+    {
+        IsLoading = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            // Filtrar habitaciones activas (no fuera de servicio)
+            var activeRooms = AllRooms.Where(r => !r.IsOutOfService).ToList();
+            
+            // Obtener IDs de habitaciones ocupadas en el período
+            var occupiedRoomIds = AllReservations
+                .Where(r => !r.IsCancelled
+                         && r.CheckOutDate.Date > startDate.Date
+                         && r.CheckInDate.Date < endDate.Date)
+                .Select(r => r.RoomId)
+                .Distinct()
+                .ToList();
+
+            // Habitaciones disponibles = activas - ocupadas
+            var availableRooms = activeRooms
+                .Where(r => !occupiedRoomIds.Contains(r.Id))
+                .Select(r => new AvailableRoomView
+                {
+                    Id = r.Id,
+                    Number = r.Number,
+                    Floor = GetFloorFromNumber(r.Number),
+                    Rate = 10, // Valor fijo de 10 USD por día
+                    IsOutOfService = r.IsOutOfService
+                })
+                .OrderBy(r => r.Number)
+                .ToList();
+
+            AvailableRoomsElements = availableRooms;
+            
+            Snackbar.Add($"Found {AvailableRoomsElements.Count} rooms available from {startDate:MM/dd/yyyy} to {endDate:MM/dd/yyyy}", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to calculate available rooms", Severity.Error);
+            Console.WriteLine(ex);
+            AvailableRoomsElements = new List<AvailableRoomView>();
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task ClearDateFilter()
+    {
+        DateRange = null;
+        AvailableRoomsElements.Clear();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private string GetFloorFromNumber(string roomNumber)
+    {
+        // Formato 0XY: X = piso, Y = número habitación
+        if (roomNumber.Length >= 3)
+        {
+            return roomNumber.Substring(1, 1);
+        }
+        return "?";
+    }
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        _searchString = e.Value?.ToString() ?? "";
+        StateHasChanged();
+    }
+
+    private Func<AvailableRoomView, bool> QuickFilter => x =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchString))
+        {
+            return true;
+        }
+        return x.Number.Contains(_searchString, StringComparison.OrdinalIgnoreCase);
+    };
+
+    public class AvailableRoomView
+    {
+        public int Id { get; set; }
+        public string Number { get; set; } = string.Empty;
+        public string Floor { get; set; } = string.Empty;
+        public int Rate { get; set; } = 10;
+        public bool IsOutOfService { get; set; }
+    }
+}

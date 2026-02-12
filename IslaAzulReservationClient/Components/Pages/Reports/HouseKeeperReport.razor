@@ -1,0 +1,274 @@
+﻿@page "/report/housekeeper-rooms"
+@using Microsoft.AspNetCore.Authorization
+@using IslaAzulReservationApi.Data.Models
+@attribute [Authorize]
+
+@inject IHttpClientFactory HttpClientFactory
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<MudText Typo="Typo.h5">Rooms Attended by Housekeeper</MudText>
+<MudText Typo="Typo.body2" Class="mb-6">Select a housekeeper to view the rooms they attend</MudText>
+
+<MudAlert Severity="Severity.Info" NoIcon Class="mb-6">
+    <MudSelect T="HouseKeeper"
+               @bind-Value="SelectedHouseKeeper"
+               Label="Select Housekeeper"
+               AdornmentIcon="@Icons.Material.Filled.People"
+               Variant="Variant.Outlined"
+               AnchorOrigin="Origin.BottomCenter"
+               ToStringFunc="@(hk => hk != null ? $"{hk.Name} {hk.LastNames} - {hk.CI}" : "")"
+               Style="min-width: 400px">
+        @foreach (var hk in AllHouseKeepers)
+        {
+            <MudSelectItem Value="@hk">
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                    <span>@hk.Name @hk.LastNames</span>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Primary">@hk.CI</MudChip>
+                </div>
+            </MudSelectItem>
+        }
+    </MudSelect>
+
+    @if (SelectedHouseKeeper != null)
+    {
+        <MudText Typo="Typo.body2" Style="margin-top: 16px;">
+            Showing rooms attended by <strong>@SelectedHouseKeeper.Name @SelectedHouseKeeper.LastNames</strong>
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                       OnClick="ClearSelection" Style="margin-left: 8px;">
+                Clear
+            </MudButton>
+        </MudText>
+    }
+</MudAlert>
+
+@if (IsLoading)
+{
+    <div style="display:flex; justify-content:center; align-items:center; padding: 48px;">
+        <MudProgressCircular Indeterminate="true" Size="Size.Large" />
+        <MudText Class="ml-4">Loading rooms...</MudText>
+    </div>
+}
+else if (SelectedHouseKeeper != null)
+{
+    <MudDataGrid T="HouseKeeperRoomView"
+                 Items="AssignedRooms"
+                 FilterMode="DataGridFilterMode.ColumnFilterRow"
+                 Hover="true"
+                 Bordered="true"
+                 Elevation="1">
+        <ToolBarContent>
+            <MudText Typo="Typo.subtitle1">
+                <MudIcon Icon="@Icons.Material.Filled.Bed" Class="mr-2" />
+                @AssignedRooms.Count() room(s) assigned
+            </MudText>
+            <MudSpacer />
+        </ToolBarContent>
+        <Columns>
+            <PropertyColumn Property="x => x.RoomNumber" Title="Room Number">
+                <CellTemplate>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <MudIcon Icon="@Icons.Material.Filled.Bed" Size="Size.Small" Color="Color.Primary" />
+                        <strong>@context.Item.RoomNumber</strong>
+                    </div>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="x => x.Turn" Title="Shift">
+                <CellTemplate>
+                    <MudChip T="string" 
+                             Color="GetTurnColor(context.Item.Turn)" 
+                             Size="Size.Small"
+                             Icon="@GetTurnIcon(context.Item.Turn)">
+                        @context.Item.Turn
+                    </MudChip>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="x => x.RoomStatus" Title="Room Status">
+                <CellTemplate>
+                    @if (context.Item.IsOutOfService)
+                    {
+                        <MudChip T="string" Color="Color.Error" Size="Size.Small" Icon="@Icons.Material.Filled.Warning">
+                            Out of Service
+                        </MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.CheckCircle">
+                            Active
+                        </MudChip>
+                    }
+                </CellTemplate>
+            </PropertyColumn>
+        </Columns>
+        <PagerContent>
+            <MudDataGridPager T="HouseKeeperRoomView" PageSizeOptions="new int[] { 10, 25, 50 }" />
+        </PagerContent>
+    </MudDataGrid>
+
+    @if (!AssignedRooms.Any())
+    {
+        <MudAlert Severity="Severity.Warning" Class="mt-4" Icon="@Icons.Material.Filled.Info">
+            This housekeeper has no rooms assigned yet.
+        </MudAlert>
+    }
+}
+else
+{
+    <MudPaper Class="d-flex flex-column align-center justify-center pa-8" Elevation="0">
+        <MudIcon Icon="@Icons.Material.Filled.Bed" Size="Size.Large" Color="Color.Primary" />
+        <MudText Typo="Typo.h6" Class="mt-4">Select a housekeeper</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">Choose a housekeeper from the dropdown above to view their assigned rooms</MudText>
+    </MudPaper>
+}
+
+@code {
+    private HouseKeeper? _selectedHouseKeeper;
+
+
+    private List<HouseKeeper> AllHouseKeepers { get; set; } = new();
+    private HouseKeeper? SelectedHouseKeeper { get => _selectedHouseKeeper; set
+        {
+            if (value != _selectedHouseKeeper)
+            {
+                _selectedHouseKeeper = value;
+                OnHouseKeeperSelected(value);
+            }
+        }
+    }
+    private List<HouseKeeperRoomView> AssignedRooms { get; set; } = new();
+    private bool IsLoading { get; set; }
+    private List<Room> AllRooms { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMasterData();
+    }
+
+    private async Task LoadMasterData()
+    {
+        var client = HttpClientFactory.CreateClient("api");
+        try
+        {
+            // Cargar todas las amas de llaves
+            AllHouseKeepers = (await client.GetFromJsonAsync<IEnumerable<HouseKeeper>>("HouseKeepers") ?? []).ToList();
+
+            // Cargar todas las habitaciones para obtener números y estados
+            AllRooms = (await client.GetFromJsonAsync<IEnumerable<Room>>("Room") ?? []).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to load housekeepers", Severity.Error);
+            Console.WriteLine(ex);
+        }
+    }
+
+    private void OnHouseKeeperSelected(HouseKeeper? houseKeeper)
+    {
+        SelectedHouseKeeper = houseKeeper;
+        Task.Run(async () =>
+        {
+            if (houseKeeper != null)
+            {
+                await LoadAssignedRooms(houseKeeper.Id);
+            }
+            else
+            {
+                AssignedRooms.Clear();
+            }
+            await InvokeAsync(StateHasChanged);
+        });
+    }
+
+    private async Task LoadAssignedRooms(int houseKeeperId)
+    {
+        IsLoading = true;
+        await InvokeAsync(StateHasChanged);
+
+        var client = HttpClientFactory.CreateClient("api");
+        try
+        {
+            // Usar el endpoint existente que viste en el ejemplo
+            var response = await client.GetAsync($"HouseKeeperTurns/housekeeper/{houseKeeperId}");
+            
+            if (response.IsSuccessStatusCode)
+            {
+                var turns = await response.Content.ReadFromJsonAsync<IEnumerable<HouseKeeperTurn>>() ?? [];
+                
+                // Convertir a vista con información de la habitación
+                AssignedRooms = turns.Select(turn =>
+                {
+                    var room = AllRooms.FirstOrDefault(r => r.Id == turn.RoomId);
+                    return new HouseKeeperRoomView
+                    {
+                        RoomId = turn.RoomId,
+                        RoomNumber = room?.Number ?? "Unknown",
+                        Turn = turn.Turn,
+                        IsOutOfService = room?.IsOutOfService ?? false
+                    };
+                }).OrderBy(r => r.RoomNumber).ToList();
+
+                Snackbar.Add($"Found {AssignedRooms.Count} rooms assigned to {SelectedHouseKeeper?.Name}", Severity.Success);
+            }
+            else if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                AssignedRooms = new List<HouseKeeperRoomView>();
+                Snackbar.Add("No rooms assigned to this housekeeper", Severity.Info);
+            }
+            else
+            {
+                var error = await response.Content.ReadAsStringAsync();
+                Snackbar.Add($"Error loading assignments: {error}", Severity.Error);
+                AssignedRooms = new List<HouseKeeperRoomView>();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Failed to load room assignments", Severity.Error);
+            Console.WriteLine(ex);
+            AssignedRooms = new List<HouseKeeperRoomView>();
+        }
+        finally
+        {
+            IsLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task ClearSelection()
+    {
+        SelectedHouseKeeper = null;
+        AssignedRooms.Clear();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private Color GetTurnColor(string turn)
+    {
+        return turn.ToLower() switch
+        {
+            "morning" => Color.Info,
+            "afternoon" => Color.Warning,
+            "evening" => Color.Primary,
+            _ => Color.Default
+        };
+    }
+
+    private string GetTurnIcon(string turn)
+    {
+        return turn.ToLower() switch
+        {
+            "morning" => Icons.Material.Filled.WbSunny,
+            "afternoon" => Icons.Material.Filled.Brightness4,
+            "evening" => Icons.Material.Filled.NightsStay,
+            _ => Icons.Material.Filled.Schedule
+        };
+    }
+
+    public class HouseKeeperRoomView
+    {
+        public int RoomId { get; set; }
+        public string RoomNumber { get; set; } = string.Empty;
+        public string Turn { get; set; } = string.Empty;
+        public bool IsOutOfService { get; set; }
+        public string RoomStatus => IsOutOfService ? "Out of Service" : "Active";
+    }
+}

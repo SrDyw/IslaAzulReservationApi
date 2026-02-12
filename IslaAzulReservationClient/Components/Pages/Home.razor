@@ -1,0 +1,149 @@
+﻿@page "/"
+@using Microsoft.AspNetCore.Authorization;
+@attribute [Authorize]
+
+<PageTitle>Isla Azul Hostel</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-8">
+    <!-- Header -->
+    <MudAlert Severity="Severity.Info" Class="pa-6 text-center" NoIcon>
+        <div style="display:flex; justify-content:start; align-items:center; gap:8px">
+            <MudIcon Icon="@Icons.Material.Filled.Hotel" Size="Size.Large" Color="Color.Info" Class="mb-4" />
+            <MudText Typo="Typo.h4" Color="Color.Info" GutterBottom="true">
+                Welcome to Isla Azul Hostel
+            </MudText>
+        </div>
+        <MudText Typo="Typo.body1" Class="mb-6">
+            Your reservation and room management system
+        </MudText>
+    </MudAlert>
+
+    <!-- Quick Navigation Cards -->
+    <MudGrid Spacing="3" Class="mt-6">
+        <!-- Reservations -->
+        <MudItem xs="12" sm="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+                    <MudItem>
+                        <MudIcon Icon="@Icons.Material.Filled.CalendarMonth" Color="Color.Primary" />
+                    </MudItem>
+                    <MudItem>
+                        <MudText Typo="Typo.h6">Reservations</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Primary">
+                            Manage bookings and check-ins
+                        </MudText>
+                    </MudItem>
+                </MudGrid>
+                <div class="mt-3">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                               FullWidth="true" OnClick="@(() => Navigation.NavigateTo("/reservation"))">
+                        View Reservations
+                    </MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <!-- Rooms -->
+        <MudItem xs="12" sm="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+                    <MudItem>
+                        <MudIcon Icon="@Icons.Material.Filled.KingBed" Color="Color.Success" />
+                    </MudItem>
+                    <MudItem>
+                        <MudText Typo="Typo.h6">Rooms</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Primary">
+                            View and manage rooms
+                        </MudText>
+                    </MudItem>
+                </MudGrid>
+                <div class="mt-3">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Success"
+                               FullWidth="true" OnClick="@(() => Navigation.NavigateTo("/room"))">
+                        View Rooms
+                    </MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <!-- Clients -->
+        <MudItem xs="12" sm="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+                    <MudItem>
+                        <MudIcon Icon="@Icons.Material.Filled.People" Color="Color.Info" />
+                    </MudItem>
+                    <MudItem>
+                        <MudText Typo="Typo.h6">Clients</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Primary">
+                            Manage client information
+                        </MudText>
+                    </MudItem>
+                </MudGrid>
+                <div class="mt-3">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Info"
+                               FullWidth="true" OnClick="@(() => Navigation.NavigateTo("/client"))">
+                        View Clients
+                    </MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <!-- Housekeepers -->
+        <MudItem xs="12" sm="6">
+            <MudPaper Class="pa-4" Elevation="1">
+                <MudGrid Spacing="2" AlignItems="AlignItems.Center">
+                    <MudItem>
+                        <MudIcon Icon="@Icons.Material.Filled.CleaningServices" Color="Color.Warning" />
+                    </MudItem>
+                    <MudItem>
+                        <MudText Typo="Typo.h6">Housekeepers</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Primary">
+                            Manage cleaning staff
+                        </MudText>
+                    </MudItem>
+                </MudGrid>
+                <div class="mt-3">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                               FullWidth="true" OnClick="@(() => Navigation.NavigateTo("/housekeeper"))">
+                        View Staff
+                    </MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <!-- Quick Actions -->
+    <MudPaper Class="pa-4 mt-6" Elevation="1">
+        <MudText Typo="Typo.h6" GutterBottom="true" Class="mb-3">
+            Quick Actions
+        </MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           FullWidth="true" StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@(() => Navigation.NavigateTo("/reservation/add"))">
+                    New Reservation
+                </MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                           FullWidth="true" StartIcon="@Icons.Material.Filled.PersonAdd"
+                           OnClick="@(() => Navigation.NavigateTo("/client/add"))">
+                    Add New Client
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    <!-- Footer -->
+    <MudPaper Class="pa-3 mt-6 text-center" Elevation="0">
+        <MudText Typo="Typo.caption" Color="Color.Primary">
+            © @DateTime.Now.Year Isla Azul Hostel • All rights reserved
+        </MudText>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    [Inject] NavigationManager Navigation { get; set; } = default!;
+}

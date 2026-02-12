@@ -1,0 +1,46 @@
+﻿@inject ISnackbar Snackbar;
+
+<MudDialog>
+    <DialogContent>
+        <MudText>@ContentText</MudText>
+        <MudTextField @bind-Value="Reason"
+                      Label="Cancellation reason"
+                      Required="true"
+                      Variant="Variant.Outlined"
+                      Class="mb-4"
+                      UserAttributes="@(new() { { "autocomplete", "given-name" } })" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="@Color" Variant="Variant.Filled" OnClick="Submit">@ButtonText</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public string? Reason { get; set; }
+
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; }
+
+    [Parameter]
+    public string ContentText { get; set; }
+
+    [Parameter]
+    public string ButtonText { get; set; }
+
+    [Parameter]
+    public Color Color { get; set; }
+
+    private void Submit()
+    {
+        if (string.IsNullOrWhiteSpace(Reason))
+        {
+            Snackbar.Add("You must specified a cancellation reason before proceed", Severity.Error);
+            return;
+        }
+        MudDialog.Close(DialogResult.Ok(Reason));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}
